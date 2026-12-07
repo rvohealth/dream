@@ -1,4 +1,6 @@
 import { Transaction } from 'kysely'
+import heldSortableScopeLockKeys from '../decorators/field/sortable/helpers/heldSortableScopeLockKeys.js'
+import { invalidateSortableRowCache } from '../decorators/field/sortable/helpers/sortableRowCache.js'
 import Dream from '../Dream.js'
 import { HookStatement } from '../types/lifecycle.js'
 import { runCommitHook } from './internal/runHooksFor.js'
@@ -94,8 +96,9 @@ export default class DreamTransaction<T extends Dream, DB extends T['DB'] = T['D
    * and row cache) starts empty inside the savepoint, and so is never left
    * remembering work that a rollback to the savepoint has undone. When the
    * savepoint is released, {@link adoptSavepointTransaction} moves the
-   * child's commit hooks onto this transaction; when it is rolled back to,
-   * the child is dropped and its commit hooks with it.
+   * child's commit hooks and held scope locks onto this transaction and
+   * discards this transaction's cached sortable rows; when it is rolled back
+   * to, the child is dropped and its commit hooks with it.
    */
   public openSavepointTransaction(): {
     savepointName: string
@@ -117,9 +120,21 @@ export default class DreamTransaction<T extends Dream, DB extends T['DB'] = T['D
    * {@link openSavepointTransaction} opened has been released: the commit
    * hooks queued inside it now belong to this transaction, and run after its
    * COMMIT in the order they were queued.
+   *
+   * The sortable bookkeeping keyed by this transaction is brought up to date
+   * too. The scope locks taken inside the savepoint are still held, since
+   * releasing a savepoint releases no lock, so they join this transaction's
+   * ledger. And the rows this transaction cached may describe positions a
+   * write inside the savepoint has since moved, so they are discarded, as a
+   * position write on this transaction itself would discard them.
    */
   public adoptSavepointTransaction(savepointTransaction: DreamTransaction<T, DB>) {
     this.commitHooks.push(...savepointTransaction.commitHooks)
+
+    const heldKeys = heldSortableScopeLockKeys(this)
+    for (const key of heldSortableScopeLockKeys(savepointTransaction)) heldKeys.add(key)
+
+    invalidateSortableRowCache(this)
   }
 
   /**
