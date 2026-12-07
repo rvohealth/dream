@@ -807,6 +807,34 @@ export interface UpdateOrCreateByExtraOpts<T extends typeof Dream> {
   skipHooks?: boolean
 }
 
+export interface UndestroyOrCreateByExtraOpts<T extends typeof Dream> {
+  /**
+   * Additional attributes to persist when restoring, updating or creating the
+   * record, but NOT used for finding the existing record.
+   */
+  with?: UpdateablePropertiesForClass<T>
+
+  /**
+   * Additional attributes to persist only when creating the record, and NOT
+   * used for finding the existing record.
+   */
+  createWith?: UpdateablePropertiesForClass<T>
+
+  /**
+   * If `true`, skips all model lifecycle hooks (BeforeCreate, AfterCreate,
+   * BeforeUpdate, AfterUpdate, etc.), including those of the
+   * `dependent: 'destroy'` associations restored with the record.
+   * Defaults to `false`.
+   */
+  skipHooks?: boolean
+
+  /**
+   * If `false`, skips undestroying associations marked `dependent: 'destroy'`
+   * when restoring a soft-deleted record. Defaults to `true`.
+   */
+  cascade?: boolean
+}
+
 // Model global names and tables
 export type TableNameForGlobalModelName<
   I extends Dream,

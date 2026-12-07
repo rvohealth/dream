@@ -47,6 +47,7 @@ import {
   DEFAULT_SKIP_HOOKS,
 } from './dream/internal/scopeHelpers.js'
 import undestroyDream from './dream/internal/undestroyDream.js'
+import undestroyOrCreateBy from './dream/internal/undestroyOrCreateBy.js'
 import updateOrCreateBy from './dream/internal/updateOrCreateBy.js'
 import LeftJoinLoadBuilder from './dream/LeftJoinLoadBuilder.js'
 import LoadBuilder from './dream/LoadBuilder.js'
@@ -118,6 +119,7 @@ import {
   PrimaryKeyForFind,
   RequiredOnClauseKeys,
   TableColumnNames,
+  UndestroyOrCreateByExtraOpts,
   UpdateableAssociationProperties,
   UpdateableProperties,
   UpdateablePropertiesForClass,
@@ -1656,6 +1658,38 @@ export default class Dream {
     extraOpts: UpdateOrCreateByExtraOpts<T> = {}
   ): Promise<InstanceType<T>> {
     return await updateOrCreateBy(this, null, attributes as UpdateablePropertiesForClass<T>, extraOpts)
+  }
+
+  /**
+   * Find the record with the given attributes, including a soft-deleted one.
+   * A soft-deleted match is undestroyed, along with its associations marked
+   * `dependent: 'destroy'`, and then updated with `with`. A live match is
+   * updated with `with` and is not undestroyed. If no record is found, then a
+   * new record is created from the attributes, `with` and `createWith`.
+   *
+   * The lookup removes only the SoftDelete default scope, so a record hidden by
+   * any other default scope is not found. The whole call runs in one
+   * transaction. If the model is not a SoftDelete model, this will raise an
+   * exception.
+   *
+   * ```ts
+   * const user = await User.undestroyOrCreateBy({ email }, { with: { name: 'Alice' } })
+   * ```
+   *
+   * @param attributes - The base attributes for finding which record to restore or update, also used when creating
+   * @param extraOpts - Additional options
+   * @param extraOpts.with - additional attributes to persist when restoring, updating and creating, but not used for finding
+   * @param extraOpts.createWith - additional attributes to persist only when creating, but not used for finding
+   * @param extraOpts.skipHooks - if true, will skip applying model hooks. Defaults to false
+   * @param extraOpts.cascade - if false, skips undestroying associations marked `dependent: 'destroy'`. Defaults to true
+   * @returns A dream instance
+   */
+  public static async undestroyOrCreateBy<T extends typeof Dream>(
+    this: T,
+    attributes: FindablePropertiesForClass<T>,
+    extraOpts: UndestroyOrCreateByExtraOpts<T> = {}
+  ): Promise<InstanceType<T>> {
+    return await undestroyOrCreateBy(this, null, attributes as UpdateablePropertiesForClass<T>, extraOpts)
   }
 
   /**
