@@ -277,7 +277,9 @@ export default class QueryDriverBase<DreamInstance extends Dream> {
    * COMMIT, which is where a `DEFERRABLE INITIALLY DEFERRED` constraint — the
    * one `DreamMigrationHelpers.addDeferrableUniqueConstraint` declares — reports
    * a collision. A driver that does not recognize one reports false, and nothing
-   * is retried.
+   * is retried. `createOrUndestroyBy` asks it of an error raised by its insert
+   * inside {@link withSavepoint}, to tell a collision it recovers from by
+   * finding the conflicting record from any other failure, which it rethrows.
    */
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   public static isUniqueConstraintViolation(error: unknown): boolean {
@@ -422,6 +424,48 @@ export default class QueryDriverBase<DreamInstance extends Dream> {
     keys: bigint[]
   ): Promise<void> {
     throw new Error('override acquireAdvisoryTransactionLocks in child class')
+  }
+
+  /**
+   * @internal
+   *
+   * Runs `callback` inside a savepoint on `txn`, so that a statement failing
+   * inside it can be recovered from without losing the rest of the
+   * transaction. On Postgres, a failed statement otherwise aborts the whole
+   * transaction even when its error is caught, so nothing after it can run
+   * and the transaction cannot commit.
+   *
+   * `callback` receives a savepoint transaction (see
+   * `DreamTransaction#openSavepointTransaction`): it runs its statements on
+   * `txn`'s database transaction, and every statement inside the savepoint
+   * must go through it rather than through `txn`, so that the commit hooks
+   * those statements queue are dropped if the savepoint is rolled back to.
+   *
+   * When `callback` resolves, the savepoint is released, the commit hooks
+   * queued inside it move onto `txn`, and its value is returned. When
+   * `callback` rejects, the transaction is rolled back to the savepoint (so it
+   * is usable again and holds none of the savepoint's writes or locks), the
+   * commit hooks queued inside it are dropped, and the error is rethrown.
+   *
+   * Calls on one transaction must be awaited one at a time, nested calls
+   * included: rolling back to a savepoint also discards every savepoint
+   * opened after it.
+   *
+   * The base default throws, so a driver without savepoints fails loud rather
+   * than running `callback` unprotected.
+   *
+   * @param txn - the transaction to open the savepoint on
+   * @param callback - the work to run inside the savepoint
+   * @returns the value `callback` resolves to
+   */
+  // eslint-disable-next-line @typescript-eslint/require-await
+  public static async withSavepoint<RetType>(
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    txn: DreamTransaction<Dream>,
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    callback: (savepointTransaction: DreamTransaction<Dream>) => Promise<RetType>
+  ): Promise<RetType> {
+    throw new Error('override withSavepoint in child class')
   }
 
   /**

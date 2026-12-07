@@ -16,6 +16,10 @@ export default class DreamTransaction<T extends Dream, DB extends T['DB'] = T['D
   private _kyselyTransaction: Transaction<DB>
   private commitHooks: TransactionCommitHookStatement[] = []
 
+  // Shared by a transaction and every savepoint transaction opened from it,
+  // so each savepoint on one database transaction gets a distinct name.
+  private savepointCounter: { next: number } = { next: 0 }
+
   // Set when the query driver starts the commit hooks, which it does only once
   // the transaction has committed. Read through `isCommitted`.
   private committed = false
@@ -74,6 +78,48 @@ export default class DreamTransaction<T extends Dream, DB extends T['DB'] = T['D
 
   public addCommitHook(hookStatement: HookStatement, dreamInstance: Dream) {
     this.commitHooks.push({ dreamInstance, hookStatement })
+  }
+
+  /**
+   * @internal
+   *
+   * Opens the bookkeeping for a savepoint on this transaction: a name no other
+   * savepoint on the same database transaction uses, and a child
+   * `DreamTransaction` that runs its statements on this one's Kysely
+   * transaction but queues commit hooks of its own. A query driver's
+   * `withSavepoint` calls this and hands the child to its callback.
+   *
+   * The child is a separate object so that anything keyed by the
+   * `DreamTransaction` (the commit hooks here, the sortable scope-lock ledger
+   * and row cache) starts empty inside the savepoint, and so is never left
+   * remembering work that a rollback to the savepoint has undone. When the
+   * savepoint is released, {@link adoptSavepointTransaction} moves the
+   * child's commit hooks onto this transaction; when it is rolled back to,
+   * the child is dropped and its commit hooks with it.
+   */
+  public openSavepointTransaction(): {
+    savepointName: string
+    savepointTransaction: DreamTransaction<T, DB>
+  } {
+    const savepointTransaction = new DreamTransaction<T, DB>()
+    savepointTransaction.kyselyTransaction = this.kyselyTransaction
+    savepointTransaction.savepointCounter = this.savepointCounter
+
+    const savepointName = `dream_savepoint_${++this.savepointCounter.next}`
+
+    return { savepointName, savepointTransaction }
+  }
+
+  /**
+   * @internal
+   *
+   * Called by a query driver once the savepoint
+   * {@link openSavepointTransaction} opened has been released: the commit
+   * hooks queued inside it now belong to this transaction, and run after its
+   * COMMIT in the order they were queued.
+   */
+  public adoptSavepointTransaction(savepointTransaction: DreamTransaction<T, DB>) {
+    this.commitHooks.push(...savepointTransaction.commitHooks)
   }
 
   /**

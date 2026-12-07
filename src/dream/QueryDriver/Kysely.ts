@@ -548,6 +548,46 @@ export default class KyselyQueryDriver<DreamInstance extends Dream> extends Quer
   /**
    * @internal
    *
+   * Runs `callback` inside a savepoint on `txn`, using the standard
+   * `SAVEPOINT` / `ROLLBACK TO SAVEPOINT` / `RELEASE SAVEPOINT` statements,
+   * which Postgres and MySQL share. See {@link QueryDriverBase.withSavepoint}.
+   */
+  public static override async withSavepoint<RetType>(
+    txn: DreamTransaction<Dream>,
+    callback: (savepointTransaction: DreamTransaction<Dream>) => Promise<RetType>
+  ): Promise<RetType> {
+    // A lost write, when two calls run in parallel on one transaction and one
+    // rolls back to its savepoint after the other's insert, is an acceptable
+    // tradeoff for avoiding async-context tracking that would tell a parallel
+    // call from a nested one. Await each call on a transaction one at a time.
+    const kyselyTransaction = txn.kyselyTransaction
+    const { savepointName, savepointTransaction } = txn.openSavepointTransaction()
+
+    await sql`savepoint ${sql.id(savepointName)}`.execute(kyselyTransaction)
+
+    let result: RetType
+
+    try {
+      result = await callback(savepointTransaction)
+    } catch (error) {
+      // the savepoint transaction, and the commit hooks queued on it, are
+      // dropped here: none of them is adopted by `txn`
+      await sql`rollback to savepoint ${sql.id(savepointName)}`.execute(kyselyTransaction)
+      throw error
+    }
+
+    // releasing frees the savepoint's bookkeeping on the server (Postgres
+    // keeps a cache of open subtransactions per transaction) without undoing
+    // anything; its writes stay part of `txn`
+    await sql`release savepoint ${sql.id(savepointName)}`.execute(kyselyTransaction)
+    txn.adoptSavepointTransaction(savepointTransaction)
+
+    return result
+  }
+
+  /**
+   * @internal
+   *
    * This method is used internally by a Query driver to
    * take the result of a single row in a database, and
    * turn that row into the provided dream instance.
