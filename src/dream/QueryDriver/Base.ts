@@ -291,9 +291,9 @@ export default class QueryDriverBase<DreamInstance extends Dream> {
    *
    * The columns of the unique index whose violation `error` reports, in index
    * order, when that index is on `table` and is a plain one: every key is a
-   * column and it has no predicate. `createOrFindBy` and `createOrUpdateBy`
-   * ask this after a failed insert to tell which of their attributes
-   * conflicted. Returns null when the driver cannot tell, when the index is
+   * column and it has no predicate. `createOrFindBy`, `createOrUpdateBy` and
+   * `createOrUndestroyBy` ask this after a failed insert to tell which of
+   * their attributes conflicted. Returns null when the driver cannot tell, when the index is
    * on another table, or when it is an expression or partial index; the
    * default returns null.
    *

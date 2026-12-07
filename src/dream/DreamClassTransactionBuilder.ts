@@ -663,6 +663,11 @@ export default class DreamClassTransactionBuilder<
    * isolation, where the lookup may not see a record a concurrent writer
    * committed after the transaction began.
    *
+   * A unique violation is recognized through the connection's query driver.
+   * Dream's Postgres driver recognizes one; a driver that does not (the
+   * default for a custom driver) lets the database's unique-violation error
+   * reach the caller instead of recovering from it.
+   *
    * The whole call runs inside the given transaction, so it is rolled back
    * with it. The insert runs inside a savepoint: when it fails, the
    * transaction is rolled back to that savepoint, so it stays usable and

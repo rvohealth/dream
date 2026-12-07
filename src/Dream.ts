@@ -1745,6 +1745,11 @@ export default class Dream {
    * does. That also happens when a concurrent writer deletes or restores the
    * conflicting record between the failed insert and the lookup.
    *
+   * A unique violation is recognized through the connection's query driver.
+   * Dream's Postgres driver recognizes one; a driver that does not (the
+   * default for a custom driver) lets the database's unique-violation error
+   * reach the caller instead of recovering from it.
+   *
    * The whole call runs in one transaction that Dream opens, with the insert
    * inside a savepoint, so a failure at any step, such as saving `with` after
    * the undestroy, rolls back the undestroy as well. When that transaction is
