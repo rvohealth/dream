@@ -33,6 +33,7 @@ import {
   VariadicLoadArgs,
 } from '../types/variadic.js'
 import DreamTransaction from './DreamTransaction.js'
+import createOrUndestroyBy from './internal/createOrUndestroyBy.js'
 import findOrCreateBy from './internal/findOrCreateBy.js'
 import saveDream from './internal/saveDream.js'
 import undestroyOrCreateBy from './internal/undestroyOrCreateBy.js'
@@ -630,6 +631,82 @@ export default class DreamClassTransactionBuilder<
     extraOpts: UndestroyOrCreateByExtraOpts<DreamClass> = {}
   ): Promise<InstanceType<DreamClass>> {
     return await undestroyOrCreateBy(
+      this.dreamClass,
+      this.dreamTransaction,
+      attributes as UpdateablePropertiesForClass<DreamClass>,
+      extraOpts
+    )
+  }
+
+  /**
+   * Attempt to create the model from the attributes, `with` and `createWith`.
+   * If creation fails due to a uniqueness constraint, then find the
+   * conflicting record, including a soft-deleted one. A soft-deleted match is
+   * undestroyed, along with its associations marked `dependent: 'destroy'`,
+   * and then updated with `with`. A live match is updated with `with` and is
+   * not undestroyed. `createWith` is applied only when creating.
+   *
+   * IMPORTANT: A unique index/uniqueness constraint must exist on
+   * at least one of the provided attributes. With none, or with a partial
+   * unique index that skips soft-deleted rows (for example
+   * `WHERE deleted_at IS NULL`), the insert never conflicts with a
+   * soft-deleted record, so a new record is created instead of restoring it.
+   *
+   * The lookup removes only the SoftDelete default scope, so a record hidden by
+   * any other default scope is not found. A live match is preferred over a
+   * soft-deleted one; when several soft-deleted records match, the most
+   * recently deleted one is restored and the others stay deleted. When the
+   * lookup finds nothing, `CreateOrUndestroyByFailedToCreateAndUndestroy` is
+   * thrown. That also happens when a concurrent writer deletes or restores the
+   * conflicting record between the failed insert and the lookup, and can
+   * happen when the transaction runs at REPEATABLE READ or SERIALIZABLE
+   * isolation, where the lookup may not see a record a concurrent writer
+   * committed after the transaction began.
+   *
+   * The whole call runs inside the given transaction, so it is rolled back
+   * with it. The insert runs inside a savepoint: when it fails, the
+   * transaction is rolled back to that savepoint, so it stays usable and
+   * keeps the writes made before the call. A unique violation is recovered
+   * from as described above, so two simultaneous calls with the same
+   * attributes do not raise it; any other error from the insert is rethrown.
+   * Unlike the static `createOrUndestroyBy`, it is not run again when a
+   * concurrent writer undoes the transaction (a deadlock, or a unique
+   * constraint refusing the COMMIT): the error reaches the caller, who can
+   * retry the whole transaction.
+   *
+   * Calls on one transaction must be awaited one at a time: rolling back to
+   * one call's savepoint also discards the work of a call running in
+   * parallel with it.
+   *
+   * A soft-deleted match is undestroyed and then saved with `with`, so its
+   * update hooks run twice; the second time, the after hooks run only when
+   * `with` changes an attribute.
+   *
+   * If the model is not a SoftDelete model, this will raise an exception.
+   *
+   * ```ts
+   * await ApplicationModel.transaction(async txn => {
+   *   await User.txn(txn).createOrUndestroyBy(
+   *     { email },
+   *     { with: { name: 'Alice' }, createWith: { password } }
+   *   )
+   * })
+   * ```
+   *
+   * @param attributes - The base attributes to persist, but also the attributes to use to find when create fails
+   * @param extraOpts - Additional options
+   * @param extraOpts.with - additional attributes to persist when creating, restoring and updating, but not used for finding
+   * @param extraOpts.createWith - additional attributes to persist only when creating, but not used for finding
+   * @param extraOpts.skipHooks - if true, will skip applying model hooks. Defaults to false
+   * @param extraOpts.cascade - if false, skips undestroying associations marked `dependent: 'destroy'`. Defaults to true
+   * @returns A dream instance
+   */
+  public async createOrUndestroyBy<I extends DreamClassTransactionBuilder<DreamClass, DreamInstance>>(
+    this: I,
+    attributes: FindablePropertiesForClass<DreamClass>,
+    extraOpts: UndestroyOrCreateByExtraOpts<DreamClass> = {}
+  ): Promise<InstanceType<DreamClass>> {
+    return await createOrUndestroyBy(
       this.dreamClass,
       this.dreamTransaction,
       attributes as UpdateablePropertiesForClass<DreamClass>,

@@ -303,6 +303,166 @@ describe('Dream.createOrUndestroyBy', () => {
     })
   })
 
+  context('in a caller transaction', () => {
+    context('when the insert conflicts with a soft-deleted record', () => {
+      let pet: Pet
+
+      beforeEach(async () => {
+        pet = await Pet.create({ name: 'Aster', species: 'dog', uniqueColumn: 'x' })
+        await Collar.create({ pet, tagName: 'a' })
+        await pet.destroy()
+      })
+
+      it('restores the record and its dependents, keeps earlier writes, and the transaction commits', async () => {
+        const result = await ApplicationModel.transaction(async txn => {
+          await Pet.txn(txn).create({ name: 'Earlier', species: 'cat' })
+          return await Pet.txn(txn).createOrUndestroyBy(
+            { uniqueColumn: 'x' },
+            { with: { name: 'Bo' }, createWith: { species: 'cat' } }
+          )
+        })
+
+        expect(result.id).toEqual(pet.id)
+        const reloaded = await Pet.findOrFail(pet.id)
+        expect(reloaded.name).toEqual('Bo')
+        expect(reloaded.species).toEqual('dog')
+        expect(await Collar.count()).toEqual(1)
+        expect(await Pet.where({ name: 'Earlier' }).count()).toEqual(1)
+      })
+
+      it('does not restore dependents when cascade: false is passed', async () => {
+        await ApplicationModel.transaction(
+          async txn => await Pet.txn(txn).createOrUndestroyBy({ uniqueColumn: 'x' }, { cascade: false })
+        )
+
+        expect(await Pet.all()).toMatchDreamModels([pet])
+        expect(await Collar.count()).toEqual(0)
+      })
+
+      context('when the transaction throws after the call', () => {
+        it('leaves the match deleted, `with` unapplied and its dependents deleted', async () => {
+          await expect(
+            ApplicationModel.transaction(async txn => {
+              await Pet.txn(txn).createOrUndestroyBy({ uniqueColumn: 'x' }, { with: { name: 'Bo' } })
+              throw new Error('raised by the callback')
+            })
+          ).rejects.toThrow('raised by the callback')
+
+          const deletedPet = await Pet.removeDefaultScope('dream:SoftDelete').findOrFail(pet.id)
+          expect(deletedPet.deletedAt).not.toBeNull()
+          expect(deletedPet.name).toEqual('Aster')
+          expect(await Collar.count()).toEqual(0)
+          expect(await Collar.removeDefaultScope('dream:SoftDelete').count()).toEqual(1)
+        })
+      })
+    })
+
+    context('when the insert conflicts with a live record', () => {
+      let pet: Pet
+
+      beforeEach(async () => {
+        pet = await Pet.create({ name: 'Aster', species: 'dog', uniqueColumn: 'x' })
+      })
+
+      it('saves `with` onto it without applying `createWith`, and the transaction commits', async () => {
+        const result = await ApplicationModel.transaction(
+          async txn =>
+            await Pet.txn(txn).createOrUndestroyBy(
+              { uniqueColumn: 'x' },
+              { with: { name: 'Bo' }, createWith: { species: 'cat' } }
+            )
+        )
+
+        expect(result.id).toEqual(pet.id)
+        const reloaded = await Pet.findOrFail(pet.id)
+        expect(reloaded.name).toEqual('Bo')
+        expect(reloaded.species).toEqual('dog')
+        expect(await Pet.removeDefaultScope('dream:SoftDelete').count()).toEqual(1)
+      })
+
+      context('when the transaction throws after the call', () => {
+        it('leaves `with` unapplied', async () => {
+          await expect(
+            ApplicationModel.transaction(async txn => {
+              await Pet.txn(txn).createOrUndestroyBy({ uniqueColumn: 'x' }, { with: { name: 'Bo' } })
+              throw new Error('raised by the callback')
+            })
+          ).rejects.toThrow('raised by the callback')
+
+          expect((await Pet.findOrFail(pet.id)).name).toEqual('Aster')
+        })
+      })
+    })
+
+    context('when no record conflicts with the insert', () => {
+      it('creates the record when the transaction commits', async () => {
+        const result = await ApplicationModel.transaction(
+          async txn => await Pet.txn(txn).createOrUndestroyBy({ uniqueColumn: 'y' }, { with: { name: 'Bo' } })
+        )
+
+        const reloaded = await Pet.findOrFail(result.id)
+        expect(reloaded.uniqueColumn).toEqual('y')
+        expect(reloaded.name).toEqual('Bo')
+      })
+
+      it('creates no record when the transaction throws after the call', async () => {
+        await expect(
+          ApplicationModel.transaction(async txn => {
+            await Pet.txn(txn).createOrUndestroyBy({ uniqueColumn: 'y' })
+            throw new Error('raised by the callback')
+          })
+        ).rejects.toThrow('raised by the callback')
+
+        expect(await Pet.removeDefaultScope('dream:SoftDelete').count()).toEqual(0)
+      })
+    })
+
+    context('when called twice for the same attributes', () => {
+      it('returns the record the first call created the second time', async () => {
+        const [first, second] = await ApplicationModel.transaction(async txn => {
+          const first = await Pet.txn(txn).createOrUndestroyBy({ uniqueColumn: 'x' }, { with: { name: 'A' } })
+          const second = await Pet.txn(txn).createOrUndestroyBy(
+            { uniqueColumn: 'x' },
+            { with: { name: 'B' } }
+          )
+          return [first, second] as const
+        })
+
+        expect(second.id).toEqual(first.id)
+        expect((await Pet.findOrFail(first.id)).name).toEqual('B')
+        expect(await Pet.removeDefaultScope('dream:SoftDelete').count()).toEqual(1)
+      })
+    })
+
+    context('when the insert fails with an error other than a unique violation', () => {
+      it('rethrows it, leaving the transaction usable', async () => {
+        let error: unknown
+
+        await ApplicationModel.transaction(async txn => {
+          try {
+            await Pet.txn(txn).createOrUndestroyBy(
+              { uniqueColumn: 'x' },
+              { createWith: { species: 'not a species' as any } }
+            )
+          } catch (err) {
+            error = err
+          }
+          await Pet.txn(txn).create({ name: 'After', species: 'cat' })
+        })
+
+        expect(error).toBeInstanceOf(DataTypeColumnTypeMismatch)
+        expect(await Pet.pluck('name')).toEqual(['After'])
+      })
+    })
+
+    context('when the transaction is null', () => {
+      it('runs in a transaction of its own', async () => {
+        const result = await Pet.txn(null).createOrUndestroyBy({ uniqueColumn: 'y' })
+        expect(await Pet.findOrFail(result.id)).toMatchDreamModel(result)
+      })
+    })
+  })
+
   context('on a model that is not a SoftDelete model', () => {
     it('raises CannotCallUndestroyOnANonSoftDeleteModel naming the method, before any query', async () => {
       const firstSpy = vi.spyOn(Query.prototype, 'first')
@@ -321,6 +481,33 @@ describe('Dream.createOrUndestroyBy', () => {
       expect(saveSpy).not.toHaveBeenCalled()
       expect(await User.count()).toEqual(0)
     })
+
+    context('in a transaction', () => {
+      it('raises CannotCallUndestroyOnANonSoftDeleteModel naming the method, before any query', async () => {
+        const firstSpy = vi.spyOn(Query.prototype, 'first')
+        const saveSpy = vi.spyOn(Dream.prototype, 'save')
+        let error: unknown
+
+        await ApplicationModel.transaction(async txn => {
+          try {
+            await User.txn(txn).createOrUndestroyBy(
+              { email: 'fred@frewd' },
+              { createWith: { password: 'howyadoin' } }
+            )
+          } catch (err) {
+            error = err
+          }
+        })
+
+        expect(error).toBeInstanceOf(CannotCallUndestroyOnANonSoftDeleteModel)
+        expect((error as Error).message).toContain(
+          'Cannot call "createOrUndestroyBy" on a non-SoftDelete model'
+        )
+        expect(firstSpy).not.toHaveBeenCalled()
+        expect(saveSpy).not.toHaveBeenCalled()
+        expect(await User.count()).toEqual(0)
+      })
+    })
   })
 })
 
@@ -338,5 +525,25 @@ context.skip('type tests', () => {
       // @ts-expect-error intentionally passing invalid option to test that type protection is working
       { invalidOption: true }
     )
+  })
+
+  context('in a transaction', () => {
+    it('ensures invalid arguments error', async () => {
+      await ApplicationModel.transaction(async txn => {
+        await Pet.txn(txn)
+          // @ts-expect-error intentionally passing invalid arg to test that type protection is working
+          .createOrUndestroyBy({ invalidArg: 123 })
+      })
+    })
+
+    it('ensures invalid options error', async () => {
+      await ApplicationModel.transaction(async txn => {
+        await Pet.txn(txn).createOrUndestroyBy(
+          { uniqueColumn: 'x' },
+          // @ts-expect-error intentionally passing invalid option to test that type protection is working
+          { invalidOption: true }
+        )
+      })
+    })
   })
 })
