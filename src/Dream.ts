@@ -23,6 +23,7 @@ import assertRecognizedAssociationConditionKeys, {
 import associationQuery from './dream/internal/associations/associationQuery.js'
 import associationUpdateQuery from './dream/internal/associations/associationUpdateQuery.js'
 import createAssociation from './dream/internal/associations/createAssociation.js'
+import createOrUndestroyBy from './dream/internal/createOrUndestroyBy.js'
 import destroyAssociation from './dream/internal/associations/destroyAssociation.js'
 import loadedOrLoadAssociation from './dream/internal/associations/loadedOrLoadAssociation.js'
 import undestroyAssociation from './dream/internal/associations/undestroyAssociation.js'
@@ -1718,6 +1719,69 @@ export default class Dream {
   }
 
   /**
+   * Attempt to create the model from the attributes, `with` and `createWith`.
+   * If creation fails due to a uniqueness constraint, then find the
+   * conflicting record, including a soft-deleted one. A soft-deleted match is
+   * undestroyed, along with its associations marked `dependent: 'destroy'`,
+   * and then updated with `with`. A live match is updated with `with` and is
+   * not undestroyed. `createWith` is applied only when creating.
+   *
+   * This is the create-first counterpart of `undestroyOrCreateBy`, useful in
+   * situations where we want to avoid a race condition creating duplicate
+   * records.
+   *
+   * IMPORTANT: A unique index/uniqueness constraint must exist on
+   * at least one of the provided attributes. With none, or with a partial
+   * unique index that skips soft-deleted rows (for example
+   * `WHERE deleted_at IS NULL`), the insert never conflicts with a
+   * soft-deleted record, so a new record is created instead of restoring it.
+   *
+   * The lookup removes only the SoftDelete default scope, so a record hidden by
+   * any other default scope is not found. A live match is preferred over a
+   * soft-deleted one; when several soft-deleted records match, the most
+   * recently deleted one is restored and the others stay deleted. When the
+   * lookup finds nothing, `CreateOrUndestroyByFailedToCreateAndUndestroy` is
+   * thrown, with a message naming the likely cause as `createOrFindBy`'s
+   * does. That also happens when a concurrent writer deletes or restores the
+   * conflicting record between the failed insert and the lookup.
+   *
+   * The whole call runs in one transaction that Dream opens, with the insert
+   * inside a savepoint, so a failure at any step, such as saving `with` after
+   * the undestroy, rolls back the undestroy as well. When that transaction is
+   * undone by a concurrent writer (a deadlock, or a unique constraint refusing
+   * the COMMIT), Dream runs the whole call again, up to 3 attempts in all, so
+   * before hooks can run more than once.
+   *
+   * A soft-deleted match is undestroyed and then saved with `with`, so its
+   * update hooks run twice; the second time, the after hooks run only when
+   * `with` changes an attribute.
+   *
+   * If the model is not a SoftDelete model, this will raise an exception.
+   *
+   * ```ts
+   * const user = await User.createOrUndestroyBy(
+   *   { email },
+   *   { with: { name: 'Alice' }, createWith: { password } }
+   * )
+   * ```
+   *
+   * @param attributes - The base attributes to persist, but also the attributes to use to find when create fails
+   * @param extraOpts - Additional options
+   * @param extraOpts.with - additional attributes to persist when creating, restoring and updating, but not used for finding
+   * @param extraOpts.createWith - additional attributes to persist only when creating, but not used for finding
+   * @param extraOpts.skipHooks - if true, will skip applying model hooks. Defaults to false
+   * @param extraOpts.cascade - if false, skips undestroying associations marked `dependent: 'destroy'`. Defaults to true
+   * @returns A dream instance
+   */
+  public static async createOrUndestroyBy<T extends typeof Dream>(
+    this: T,
+    attributes: FindablePropertiesForClass<T>,
+    extraOpts: UndestroyOrCreateByExtraOpts<T> = {}
+  ): Promise<InstanceType<T>> {
+    return await createOrUndestroyBy(this, null, attributes as UpdateablePropertiesForClass<T>, extraOpts)
+  }
+
+  /**
    * Attempt to create the model with the given attributes.
    * If creation fails due to uniqueness constraint, then find and update
    * the existing model. All lifecycle hooks are run for whichever
@@ -1787,7 +1851,8 @@ export default class Dream {
    * @internal
    *
    * Used by createOrFindBy and createOrUpdateBy after their default-scoped
-   * lookup finds nothing, to tell why. The driver names the columns of the
+   * lookup finds nothing, and by createOrUndestroyBy after its lookup with
+   * the SoftDelete scope removed finds nothing, to tell why. The driver names the columns of the
    * unique index the insert violated, when it can. When that index covers a
    * `createWith`/`with` attribute but not every find attribute, one of those
    * values likely conflicted with another record. When it covers only find
@@ -1795,12 +1860,21 @@ export default class Dream {
    * default scopes hide is the record the insert conflicted with. Otherwise
    * the cause is undetermined, and a hidden record matching the find
    * attributes is only a candidate.
+   *
+   * @param txn - the transaction the lookup ran in, so the hidden-record
+   * probe sees what that transaction wrote; null outside one
+   * @param unreportedDefaultScopes - default scopes the caller's lookup
+   * already removed, which are never named as hiding the record
    */
   private static async createOrFindFailureCause<T extends typeof Dream>(
     this: T,
     error: unknown,
     lookup: WhereStatement<InstanceType<T>>,
-    extraAttributes: UpdateablePropertiesForClass<T> | undefined
+    extraAttributes: UpdateablePropertiesForClass<T> | undefined,
+    {
+      txn = null,
+      unreportedDefaultScopes = [],
+    }: { txn?: DreamTransaction<any> | null; unreportedDefaultScopes?: string[] } = {}
   ): Promise<CreateOrFindFailureCause> {
     const connectionName = this.prototype.connectionName
     const indexColumns = await Query.dbDriverClass(connectionName).violatedUniqueIndexColumns(
@@ -1826,7 +1900,7 @@ export default class Dream {
         return { kind: 'conflictingAttributes', attributes: conflictingAttributes }
     }
 
-    const hidingDefaultScopes = await this.defaultScopesHidingLookup(lookup)
+    const hidingDefaultScopes = await this.defaultScopesHidingLookup(lookup, txn, unreportedDefaultScopes)
     const indexCoversOnlyFindAttributes = !!indexAttributes?.every(attribute => attribute in lookup)
     if (hidingDefaultScopes.length && (indexCoversOnlyFindAttributes || indexCoversEveryFindAttribute))
       return { kind: 'hiddenByDefaultScope', defaultScopes: hidingDefaultScopes }
@@ -1846,23 +1920,32 @@ export default class Dream {
    * array otherwise. The STI type discriminator is never removed. One probe
    * with every removable scope removed cannot tell which of several scopes
    * hid the record, so all of them are returned as candidates.
+   *
+   * The probe still removes `unreportedDefaultScopes`, but they are left out
+   * of the returned candidates: the caller's lookup already removed them, so
+   * they cannot be what hid the record from it.
    */
   private static async defaultScopesHidingLookup<T extends typeof Dream>(
     this: T,
-    lookup: WhereStatement<InstanceType<T>>
+    lookup: WhereStatement<InstanceType<T>>,
+    txn: DreamTransaction<any> | null,
+    unreportedDefaultScopes: string[]
   ): Promise<string[]> {
     const removableDefaultScopes = this['scopes'].default
       .map(scope => scope.method)
       .filter(scopeName => scopeName !== STI_SCOPE_NAME)
-    if (!removableDefaultScopes.length) return []
+    const reportableDefaultScopes = removableDefaultScopes.filter(
+      scopeName => !unreportedDefaultScopes.includes(scopeName)
+    )
+    if (!reportableDefaultScopes.length) return []
 
-    let query: Query<InstanceType<T>, any> = this.query()
+    let query: Query<InstanceType<T>, any> = this.query().txn(txn)
     for (const scopeName of removableDefaultScopes) {
       query = query.removeDefaultScope(scopeName as AllDefaultScopeNames<InstanceType<T>>)
     }
 
     // where() rather than findBy: a value the database rejects is raised, never read as no match
-    return (await query.where(lookup).exists()) ? removableDefaultScopes : []
+    return (await query.where(lookup).exists()) ? reportableDefaultScopes : []
   }
 
   /**

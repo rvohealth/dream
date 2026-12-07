@@ -50,7 +50,43 @@ async function undestroyOrCreateByWithTransaction<T extends typeof Dream>(
   attributes: UpdateablePropertiesForClass<T>,
   extraOpts: UndestroyOrCreateByExtraOpts<T>
 ): Promise<InstanceType<T>> {
-  const { with: attrs, createWith, skipHooks, cascade } = extraOpts
+  const existingRecord = await undestroyOrUpdateMatch(dreamClass, txn, attributes, extraOpts)
+  if (existingRecord) return existingRecord
+
+  const { with: attrs, createWith, skipHooks } = extraOpts
+
+  // A rare unique-violation error, raised when two calls with the same lookup
+  // values both find no record and both insert, is an acceptable tradeoff for
+  // avoiding a retry of the whole transaction on a statement-level unique violation.
+  return await dreamClass.txn(txn).create(
+    {
+      ...attributes,
+      ...attrs,
+      ...createWith,
+    },
+    skipHooks ? { skipHooks } : undefined
+  )
+}
+
+/**
+ * @internal
+ *
+ * Finds the record matching `attributes`, preferring a live match over a
+ * soft-deleted one, and saves `with` onto it, first restoring it (with its
+ * `dependent: 'destroy'` associations, unless `cascade` is false) when it is
+ * soft-deleted. Returns null, having written nothing, when none matches.
+ *
+ * `undestroyOrCreateBy` creates a record when this returns null;
+ * `createOrUndestroyBy` calls it after its insert violated a unique
+ * constraint, to find the record that blocked the insert.
+ */
+export async function undestroyOrUpdateMatch<T extends typeof Dream>(
+  dreamClass: T,
+  txn: DreamTransaction<InstanceType<T>>,
+  attributes: UpdateablePropertiesForClass<T>,
+  extraOpts: UndestroyOrCreateByExtraOpts<T>
+): Promise<InstanceType<T> | null> {
+  const { with: attrs, skipHooks, cascade } = extraOpts
   const saveOptions = skipHooks ? { skipHooks } : undefined
 
   const lookup = findOrCreateLookupStatement(dreamClass, attributes)
@@ -93,15 +129,5 @@ async function undestroyOrCreateByWithTransaction<T extends typeof Dream>(
     return await saveDream(deletedRecord, txn, saveOptions)
   }
 
-  // A rare unique-violation error, raised when two calls with the same lookup
-  // values both find no record and both insert, is an acceptable tradeoff for
-  // avoiding a retry of the whole transaction on a statement-level unique violation.
-  return await dreamClass.txn(txn).create(
-    {
-      ...attributes,
-      ...attrs,
-      ...createWith,
-    },
-    saveOptions
-  )
+  return null
 }
