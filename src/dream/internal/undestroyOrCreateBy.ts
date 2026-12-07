@@ -32,7 +32,8 @@ export default async function undestroyOrCreateBy<T extends typeof Dream>(
   attributes: UpdateablePropertiesForClass<T>,
   extraOpts: UndestroyOrCreateByExtraOpts<T> = {}
 ): Promise<InstanceType<T>> {
-  if (!dreamClass['softDelete']) throw new CannotCallUndestroyOnANonSoftDeleteModel(dreamClass)
+  if (!dreamClass['softDelete'])
+    throw new CannotCallUndestroyOnANonSoftDeleteModel(dreamClass, 'undestroyOrCreateBy')
 
   if (txn) return await undestroyOrCreateByWithTransaction(dreamClass, txn, attributes, extraOpts)
 

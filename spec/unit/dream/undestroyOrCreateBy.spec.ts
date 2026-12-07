@@ -1,3 +1,4 @@
+import Query from '../../../src/dream/Query.js'
 import CannotCallUndestroyOnANonSoftDeleteModel from '../../../src/errors/CannotCallUndestroyOnANonSoftDeleteModel.js'
 import ApplicationModel from '../../../test-app/app/models/ApplicationModel.js'
 import Collar from '../../../test-app/app/models/Collar.js'
@@ -231,11 +232,49 @@ describe('Dream.undestroyOrCreateBy', () => {
   })
 
   context('on a model that is not a SoftDelete model', () => {
-    it('raises CannotCallUndestroyOnANonSoftDeleteModel without creating a record', async () => {
-      await expect(
-        User.undestroyOrCreateBy({ email: 'fred@frewd' }, { createWith: { password: 'howyadoin' } })
-      ).rejects.toThrow(CannotCallUndestroyOnANonSoftDeleteModel)
+    afterEach(() => {
+      vi.restoreAllMocks()
+    })
+
+    it('raises CannotCallUndestroyOnANonSoftDeleteModel naming the method, before any query', async () => {
+      const firstSpy = vi.spyOn(Query.prototype, 'first')
+      const transactionSpy = vi.spyOn(User, 'transaction')
+
+      const call = User.undestroyOrCreateBy(
+        { email: 'fred@frewd' },
+        { createWith: { password: 'howyadoin' } }
+      )
+      await expect(call).rejects.toThrow(CannotCallUndestroyOnANonSoftDeleteModel)
+      await expect(call).rejects.toThrow('Cannot call "undestroyOrCreateBy" on a non-SoftDelete model')
+
+      expect(firstSpy).not.toHaveBeenCalled()
+      expect(transactionSpy).not.toHaveBeenCalled()
       expect(await User.count()).toEqual(0)
+    })
+
+    context('in a transaction', () => {
+      it('raises CannotCallUndestroyOnANonSoftDeleteModel naming the method, before any query', async () => {
+        const firstSpy = vi.spyOn(Query.prototype, 'first')
+        let error: unknown
+
+        await ApplicationModel.transaction(async txn => {
+          try {
+            await User.txn(txn).undestroyOrCreateBy(
+              { email: 'fred@frewd' },
+              { createWith: { password: 'howyadoin' } }
+            )
+          } catch (err) {
+            error = err
+          }
+        })
+
+        expect(error).toBeInstanceOf(CannotCallUndestroyOnANonSoftDeleteModel)
+        expect((error as Error).message).toContain(
+          'Cannot call "undestroyOrCreateBy" on a non-SoftDelete model'
+        )
+        expect(firstSpy).not.toHaveBeenCalled()
+        expect(await User.count()).toEqual(0)
+      })
     })
   })
 })
