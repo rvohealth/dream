@@ -1,4 +1,5 @@
 import CannotCallUndestroyOnANonSoftDeleteModel from '../../../src/errors/CannotCallUndestroyOnANonSoftDeleteModel.js'
+import ApplicationModel from '../../../test-app/app/models/ApplicationModel.js'
 import Collar from '../../../test-app/app/models/Collar.js'
 import Pet from '../../../test-app/app/models/Pet.js'
 import User from '../../../test-app/app/models/User.js'
@@ -170,6 +171,65 @@ describe('Dream.undestroyOrCreateBy', () => {
     })
   })
 
+  context('in a transaction', () => {
+    let pet: Pet
+
+    beforeEach(async () => {
+      pet = await Pet.create({ name: 'Aster', species: 'dog', uniqueColumn: 'x' })
+      await Collar.create({ pet, tagName: 'a' })
+      await pet.destroy()
+    })
+
+    it('restores the record and its dependents when the transaction commits', async () => {
+      const result = await ApplicationModel.transaction(
+        async txn => await Pet.txn(txn).undestroyOrCreateBy({ uniqueColumn: 'x' }, { with: { name: 'Bo' } })
+      )
+
+      expect(result.id).toEqual(pet.id)
+      const reloaded = await Pet.findOrFail(pet.id)
+      expect(reloaded.name).toEqual('Bo')
+      expect(await Collar.count()).toEqual(1)
+    })
+
+    it('creates the record when none matches and the transaction commits', async () => {
+      const result = await ApplicationModel.transaction(
+        async txn => await Pet.txn(txn).undestroyOrCreateBy({ uniqueColumn: 'y' }, { with: { name: 'Bo' } })
+      )
+
+      const reloaded = await Pet.findOrFail(result.id)
+      expect(reloaded.uniqueColumn).toEqual('y')
+      expect(reloaded.name).toEqual('Bo')
+    })
+
+    context('when the transaction throws after the call', () => {
+      it('leaves a soft-deleted match deleted, `with` unapplied and its dependents deleted', async () => {
+        await expect(
+          ApplicationModel.transaction(async txn => {
+            await Pet.txn(txn).undestroyOrCreateBy({ uniqueColumn: 'x' }, { with: { name: 'Bo' } })
+            throw new Error('raised by the callback')
+          })
+        ).rejects.toThrow('raised by the callback')
+
+        const deletedPet = await Pet.removeDefaultScope('dream:SoftDelete').findOrFail(pet.id)
+        expect(deletedPet.deletedAt).not.toBeNull()
+        expect(deletedPet.name).toEqual('Aster')
+        expect(await Collar.count()).toEqual(0)
+        expect(await Collar.removeDefaultScope('dream:SoftDelete').count()).toEqual(1)
+      })
+
+      it('creates no record when none matched', async () => {
+        await expect(
+          ApplicationModel.transaction(async txn => {
+            await Pet.txn(txn).undestroyOrCreateBy({ uniqueColumn: 'y' })
+            throw new Error('raised by the callback')
+          })
+        ).rejects.toThrow('raised by the callback')
+
+        expect(await Pet.removeDefaultScope('dream:SoftDelete').count()).toEqual(1)
+      })
+    })
+  })
+
   context('on a model that is not a SoftDelete model', () => {
     it('raises CannotCallUndestroyOnANonSoftDeleteModel without creating a record', async () => {
       await expect(
@@ -194,5 +254,25 @@ context.skip('type tests', () => {
       // @ts-expect-error intentionally passing invalid option to test that type protection is working
       { invalidOption: true }
     )
+  })
+
+  context('in a transaction', () => {
+    it('ensures invalid arguments error', async () => {
+      await ApplicationModel.transaction(async txn => {
+        await Pet.txn(txn)
+          // @ts-expect-error intentionally passing invalid arg to test that type protection is working
+          .undestroyOrCreateBy({ invalidArg: 123 })
+      })
+    })
+
+    it('ensures invalid options error', async () => {
+      await ApplicationModel.transaction(async txn => {
+        await Pet.txn(txn).undestroyOrCreateBy(
+          { uniqueColumn: 'x' },
+          // @ts-expect-error intentionally passing invalid option to test that type protection is working
+          { invalidOption: true }
+        )
+      })
+    })
   })
 })

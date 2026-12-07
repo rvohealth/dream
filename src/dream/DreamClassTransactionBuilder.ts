@@ -12,6 +12,7 @@ import {
   PluckEachArgs,
   PrimaryKeyForFind,
   TableColumnNames,
+  UndestroyOrCreateByExtraOpts,
   UpdateableProperties,
   UpdateablePropertiesForClass,
   UpdateOrCreateByExtraOpts,
@@ -34,6 +35,7 @@ import {
 import DreamTransaction from './DreamTransaction.js'
 import findOrCreateBy from './internal/findOrCreateBy.js'
 import saveDream from './internal/saveDream.js'
+import undestroyOrCreateBy from './internal/undestroyOrCreateBy.js'
 import updateOrCreateBy from './internal/updateOrCreateBy.js'
 import Query from './Query.js'
 
@@ -566,6 +568,44 @@ export default class DreamClassTransactionBuilder<
     extraOpts: UpdateOrCreateByExtraOpts<DreamClass> = {}
   ): Promise<InstanceType<DreamClass>> {
     return await updateOrCreateBy(
+      this.dreamClass,
+      this.dreamTransaction,
+      attributes as UpdateablePropertiesForClass<DreamClass>,
+      extraOpts
+    )
+  }
+
+  /**
+   * Find the record with the given attributes, including a soft-deleted one.
+   * A soft-deleted match is undestroyed, along with its associations marked
+   * `dependent: 'destroy'`, and then updated with `with`. A live match is
+   * updated with `with` and is not undestroyed. If no record is found, then a
+   * new record is created from the attributes, `with` and `createWith`.
+   *
+   * The whole call runs inside the given transaction, so it is rolled back
+   * with it. If the model is not a SoftDelete model, this will raise an
+   * exception.
+   *
+   * ```ts
+   * await ApplicationModel.transaction(async txn => {
+   *   await User.txn(txn).undestroyOrCreateBy({ email }, { with: { name: 'Alice' } })
+   * })
+   * ```
+   *
+   * @param attributes - The base attributes for finding which record to restore or update, also used when creating
+   * @param extraOpts - Additional options
+   * @param extraOpts.with - additional attributes to persist when restoring, updating and creating, but not used for finding
+   * @param extraOpts.createWith - additional attributes to persist only when creating, but not used for finding
+   * @param extraOpts.skipHooks - if true, will skip applying model hooks. Defaults to false
+   * @param extraOpts.cascade - if false, skips undestroying associations marked `dependent: 'destroy'`. Defaults to true
+   * @returns A dream instance
+   */
+  public async undestroyOrCreateBy<I extends DreamClassTransactionBuilder<DreamClass, DreamInstance>>(
+    this: I,
+    attributes: FindablePropertiesForClass<DreamClass>,
+    extraOpts: UndestroyOrCreateByExtraOpts<DreamClass> = {}
+  ): Promise<InstanceType<DreamClass>> {
+    return await undestroyOrCreateBy(
       this.dreamClass,
       this.dreamTransaction,
       attributes as UpdateablePropertiesForClass<DreamClass>,
