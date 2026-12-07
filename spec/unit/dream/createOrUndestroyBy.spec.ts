@@ -1,3 +1,5 @@
+import { Kysely } from 'kysely'
+import DreamMigrationHelpers from '../../../src/db/migration-helpers/DreamMigrationHelpers.js'
 import Dream from '../../../src/Dream.js'
 import createOrUndestroyBy from '../../../src/dream/internal/createOrUndestroyBy.js'
 import Query from '../../../src/dream/Query.js'
@@ -11,6 +13,7 @@ import ApplicationModel from '../../../test-app/app/models/ApplicationModel.js'
 import Collar from '../../../test-app/app/models/Collar.js'
 import Pet from '../../../test-app/app/models/Pet.js'
 import User from '../../../test-app/app/models/User.js'
+import db from '../../../test-app/db/index.js'
 
 describe('Dream.createOrUndestroyBy', () => {
   afterEach(() => {
@@ -459,6 +462,52 @@ describe('Dream.createOrUndestroyBy', () => {
       it('runs in a transaction of its own', async () => {
         const result = await Pet.txn(null).createOrUndestroyBy({ uniqueColumn: 'y' })
         expect(await Pet.findOrFail(result.id)).toMatchDreamModel(result)
+      })
+    })
+  })
+
+  context('when the uniqueness constraint is DEFERRABLE INITIALLY DEFERRED', () => {
+    let _db: Kysely<any>
+    let pet: Pet
+
+    beforeEach(async () => {
+      _db = db('default', 'primary')
+      await DreamMigrationHelpers.addDeferrableUniqueConstraint(_db, 'pets_name_deferred_unique', {
+        table: 'pets',
+        columns: ['name'],
+      })
+      pet = await Pet.create({ name: 'Aster', species: 'dog' })
+      await pet.destroy()
+    })
+
+    afterEach(async () => {
+      await DreamMigrationHelpers.dropConstraint(_db, 'pets_name_deferred_unique', { table: 'pets' })
+    })
+
+    it('does not detect the conflict and raises the unique-violation error', async () => {
+      await expect(Pet.createOrUndestroyBy({ name: 'Aster' })).rejects.toThrow(
+        /duplicate key value violates unique constraint "pets_name_deferred_unique"/
+      )
+
+      const reloaded = await Pet.removeDefaultScope('dream:SoftDelete').findOrFail(pet.id)
+      expect(reloaded.deletedAt).not.toBeNull()
+      expect(await Pet.removeDefaultScope('dream:SoftDelete').count()).toEqual(1)
+    })
+
+    context('in a caller transaction', () => {
+      it('returns a new record and the unique-violation error is raised at COMMIT', async () => {
+        let result: Pet | undefined
+
+        await expect(
+          ApplicationModel.transaction(async txn => {
+            result = await Pet.txn(txn).createOrUndestroyBy({ name: 'Aster' })
+          })
+        ).rejects.toThrow(/duplicate key value violates unique constraint "pets_name_deferred_unique"/)
+
+        expect(result!.id).not.toEqual(pet.id)
+        const reloaded = await Pet.removeDefaultScope('dream:SoftDelete').findOrFail(pet.id)
+        expect(reloaded.deletedAt).not.toBeNull()
+        expect(await Pet.removeDefaultScope('dream:SoftDelete').count()).toEqual(1)
       })
     })
   })

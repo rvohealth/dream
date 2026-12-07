@@ -1735,6 +1735,10 @@ export default class Dream {
    * unique index that skips soft-deleted rows (for example
    * `WHERE deleted_at IS NULL`), the insert never conflicts with a
    * soft-deleted record, so a new record is created instead of restoring it.
+   * A `DEFERRABLE INITIALLY DEFERRED` unique constraint (such as one added
+   * with `addDeferrableUniqueConstraint`) is not checked until COMMIT, so the
+   * conflict is not detected: after retrying, the call raises the database's
+   * unique-violation error.
    *
    * The lookup removes only the SoftDelete default scope, so a record hidden by
    * any other default scope is not found. A live match is preferred over a

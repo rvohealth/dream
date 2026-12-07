@@ -651,6 +651,10 @@ export default class DreamClassTransactionBuilder<
    * unique index that skips soft-deleted rows (for example
    * `WHERE deleted_at IS NULL`), the insert never conflicts with a
    * soft-deleted record, so a new record is created instead of restoring it.
+   * A `DEFERRABLE INITIALLY DEFERRED` unique constraint (such as one added
+   * with `addDeferrableUniqueConstraint`) is not checked until COMMIT, so the
+   * conflict is not detected: the call returns a newly created record, and the
+   * database's unique-violation error is raised when the transaction commits.
    *
    * The lookup removes only the SoftDelete default scope, so a record hidden by
    * any other default scope is not found. A live match is preferred over a
