@@ -1,6 +1,7 @@
 import { SOFT_DELETE_SCOPE_NAME } from '../../decorators/class/SoftDelete.js'
 import Dream from '../../Dream.js'
 import CannotCallUndestroyOnANonSoftDeleteModel from '../../errors/CannotCallUndestroyOnANonSoftDeleteModel.js'
+import ops from '../../ops/index.js'
 import {
   AllDefaultScopeNames,
   UndestroyOrCreateByExtraOpts,
@@ -70,10 +71,19 @@ async function undestroyOrCreateByWithTransaction<T extends typeof Dream>(
 
   // Only the SoftDelete scope is removed, as `Query#undestroy` does, so a
   // record hidden by any other default scope is not found.
+  //
+  // The deleted lookup reads "is it soft-deleted?" from the deletedAt column
+  // rather than from the live lookup having missed it: a row a concurrent
+  // writer restored between the two lookups is then not found, and a record is
+  // created instead, rather than the live row being run through undestroy's
+  // cascade. When several deleted rows match, the most recently deleted wins.
+  const deletedAtField = dreamClass.prototype['_deletedAtField']
   const deletedRecord = await dreamClass
     .txn(txn)
     .removeDefaultScope(SOFT_DELETE_SCOPE_NAME as AllDefaultScopeNames<InstanceType<T>>)
     .where(lookup)
+    .where({ [deletedAtField]: ops.not.equal(null) } as any)
+    .order({ [deletedAtField]: 'desc' } as any)
     .first()
 
   if (deletedRecord) {

@@ -1668,7 +1668,10 @@ export default class Dream {
    * new record is created from the attributes, `with` and `createWith`.
    *
    * The lookup removes only the SoftDelete default scope, so a record hidden by
-   * any other default scope is not found.
+   * any other default scope is not found. A live match is preferred over a
+   * soft-deleted one. A soft-deleted match is a row whose `deletedAt` is set;
+   * when several match, the most recently deleted one is restored and the
+   * others stay deleted.
    *
    * The whole call runs in one transaction that Dream opens, so a failure at
    * any step, such as saving `with` after the undestroy, rolls back the
@@ -1684,7 +1687,10 @@ export default class Dream {
    *
    * Two simultaneous calls with the same attributes can both find no record
    * and both insert one. When a unique index covers the attributes, the second
-   * call raises the database's unique-violation error.
+   * call raises the database's unique-violation error. A soft-deleted match
+   * that a concurrent writer restores while this call runs is not undestroyed
+   * again; a new record is created instead, or, when a unique index covers the
+   * attributes, the database's unique-violation error is raised.
    *
    * If the model is not a SoftDelete model, this will raise an exception.
    *

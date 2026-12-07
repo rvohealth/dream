@@ -1,4 +1,6 @@
 import Query from '../../../src/dream/Query.js'
+import ops from '../../../src/ops/index.js'
+import { DateTime } from '../../../src/utils/datetime/DateTime.js'
 import CannotCallUndestroyOnANonSoftDeleteModel from '../../../src/errors/CannotCallUndestroyOnANonSoftDeleteModel.js'
 import ApplicationModel from '../../../test-app/app/models/ApplicationModel.js'
 import Collar from '../../../test-app/app/models/Collar.js'
@@ -58,6 +60,71 @@ describe('Dream.undestroyOrCreateBy', () => {
       )
       expect(result.name).toEqual('change me')
       expect(result.deletedAt).toBeNull()
+    })
+
+    context('and another writer restores it between the live and the deleted lookups', () => {
+      afterEach(() => {
+        vi.restoreAllMocks()
+      })
+
+      it('does not run it through undestroy, so the dependents that writer left deleted stay deleted', async () => {
+        // eslint-disable-next-line @typescript-eslint/unbound-method
+        const originalFirst = Query.prototype.first
+        let petLookups = 0
+
+        vi.spyOn(Query.prototype, 'first').mockImplementation(async function (this: Query<any>) {
+          const result = await originalFirst.call(this)
+          if (this['dreamClass'] === Pet && ++petLookups === 1) {
+            // a concurrent writer, on its own connection, restores the pet without its collars and commits
+            const deletedPet = await Pet.removeDefaultScope('dream:SoftDelete').findOrFail(pet.id)
+            await deletedPet.undestroy({ cascade: false })
+          }
+          return result
+        })
+
+        const result = await Pet.undestroyOrCreateBy({ name: 'Aster' }, { createWith: { species: 'cat' } })
+
+        expect(result.id).not.toEqual(pet.id)
+        expect(result.species).toEqual('cat')
+        expect(await Collar.count()).toEqual(0)
+        expect(await Collar.removeDefaultScope('dream:SoftDelete').count()).toEqual(2)
+      })
+    })
+
+    context('and other soft-deleted records also match', () => {
+      let mostRecentlyDeletedPet: Pet
+      let lastCreatedPet: Pet
+
+      beforeEach(async () => {
+        mostRecentlyDeletedPet = await Pet.create({ name: 'Aster', species: 'cat' })
+        lastCreatedPet = await Pet.create({ name: 'Aster', species: 'frog' })
+        await mostRecentlyDeletedPet.destroy()
+        await lastCreatedPet.destroy()
+
+        // neither the lowest nor the highest primary key is the most recently deleted
+        const deletedAtById = [
+          [pet.id, DateTime.now().minus({ days: 3 })],
+          [mostRecentlyDeletedPet.id, DateTime.now().minus({ days: 1 })],
+          [lastCreatedPet.id, DateTime.now().minus({ days: 2 })],
+        ] as const
+        for (const [id, deletedAt] of deletedAtById) {
+          await Pet.removeDefaultScope('dream:SoftDelete')
+            .where({ id })
+            .update({ deletedAt }, { skipHooks: true })
+        }
+      })
+
+      it('restores the most recently deleted one, leaving the others deleted', async () => {
+        const result = await Pet.undestroyOrCreateBy({ name: 'Aster' })
+
+        expect(result.id).toEqual(mostRecentlyDeletedPet.id)
+        expect(await Pet.all()).toMatchDreamModels([mostRecentlyDeletedPet])
+        expect(
+          await Pet.removeDefaultScope('dream:SoftDelete')
+            .where({ deletedAt: ops.not.equal(null) })
+            .pluck('id')
+        ).toEqual(expect.arrayContaining([pet.id, lastCreatedPet.id]))
+      })
     })
 
     context('when a step after the undestroy fails', () => {
