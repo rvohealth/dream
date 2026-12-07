@@ -372,8 +372,23 @@ export default class PostgresQueryDriver<
 
   public static override supportsAdvisoryTransactionLocks = true
 
-  public static override isUniqueConstraintViolation(error: unknown): boolean {
-    return pgErrorType(error) === UNIQUE_VIOLATION
+  public static override isUniqueConstraintViolation(error: unknown, table?: string): boolean {
+    if (pgErrorType(error) !== UNIQUE_VIOLATION) return false
+    if (table === undefined) return true
+    // a unique violation always names its table; trust the code when it does not
+    if (!(error instanceof pg.DatabaseError) || !error.table) return true
+    return this.uniqueViolationIsOnTable(error, table)
+  }
+
+  /**
+   * Whether the unique violation `error` reports is on `table`, which may be
+   * schema-qualified.
+   */
+  private static uniqueViolationIsOnTable(error: pg.DatabaseError, table: string): boolean {
+    const tableParts = table.split('.')
+    const tableName = tableParts.at(-1)
+    const tableSchema = tableParts.length > 1 ? tableParts[0] : undefined
+    return error.table === tableName && (tableSchema === undefined || error.schema === tableSchema)
   }
 
   /**
@@ -393,10 +408,7 @@ export default class PostgresQueryDriver<
     if (!(error instanceof pg.DatabaseError) || pgErrorType(error) !== UNIQUE_VIOLATION) return null
     if (!error.constraint || !error.schema || !error.table) return null
 
-    const tableParts = table.split('.')
-    const tableName = tableParts.at(-1)
-    const tableSchema = tableParts.length > 1 ? tableParts[0] : undefined
-    if (error.table !== tableName || (tableSchema !== undefined && error.schema !== tableSchema)) return null
+    if (!this.uniqueViolationIsOnTable(error, table)) return null
 
     // the returned columns are aliased to single words: result keys come back camelized
     const result = await sql<{ plain: boolean; columns: string[] }>`

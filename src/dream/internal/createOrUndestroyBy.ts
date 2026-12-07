@@ -70,7 +70,9 @@ async function createOrUndestroyByWithTransaction<T extends typeof Dream>(
         )
     )
   } catch (err) {
-    if (!queryDriverClass.isUniqueConstraintViolation(err)) throw err
+    // a violation on another table, such as one raised by a create hook's
+    // write, is not the insert colliding with a record to recover
+    if (!queryDriverClass.isUniqueConstraintViolation(err, dreamClass.table)) throw err
 
     const existingRecord = await undestroyOrUpdateMatch(dreamClass, txn, attributes, extraOpts)
     if (existingRecord) return existingRecord

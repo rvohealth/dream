@@ -1,6 +1,7 @@
 import { Kysely } from 'kysely'
 import DreamMigrationHelpers from '../../../src/db/migration-helpers/DreamMigrationHelpers.js'
 import Dream from '../../../src/Dream.js'
+import DreamTransaction from '../../../src/dream/DreamTransaction.js'
 import createOrUndestroyBy from '../../../src/dream/internal/createOrUndestroyBy.js'
 import Query from '../../../src/dream/Query.js'
 import PostgresQueryDriver from '../../../src/dream/QueryDriver/Postgres.js'
@@ -303,6 +304,39 @@ describe('Dream.createOrUndestroyBy', () => {
       ).rejects.toThrow(DataTypeColumnTypeMismatch)
       expect(firstSpy).not.toHaveBeenCalled()
       expect(await Pet.removeDefaultScope('dream:SoftDelete').count()).toEqual(0)
+    })
+  })
+
+  context('when a create hook violates a unique constraint on another table', () => {
+    let pet: Pet
+
+    beforeEach(async () => {
+      await User.create({ email: 'taken@x.com', password: 'howyadoin' })
+      pet = await Pet.create({ name: 'Aster', species: 'dog' })
+      vi.spyOn(Pet.prototype, 'markRecordCreated').mockImplementation(async function (
+        txn: DreamTransaction<any> | null
+      ) {
+        await User.txn(txn).create({ email: 'taken@x.com', password: 'howyadoin' })
+      } as any)
+    })
+
+    it('rethrows the hook’s error without updating a matching record', async () => {
+      await expect(Pet.createOrUndestroyBy({ name: 'Aster' }, { with: { species: 'cat' } })).rejects.toThrow(
+        /duplicate key value violates unique constraint/
+      )
+      expect((await Pet.findOrFail(pet.id)).species).toEqual('dog')
+    })
+
+    context('in a caller transaction', () => {
+      it('rethrows the hook’s error without updating a matching record', async () => {
+        await expect(
+          ApplicationModel.transaction(
+            async txn =>
+              await Pet.txn(txn).createOrUndestroyBy({ name: 'Aster' }, { with: { species: 'cat' } })
+          )
+        ).rejects.toThrow(/duplicate key value violates unique constraint/)
+        expect((await Pet.findOrFail(pet.id)).species).toEqual('dog')
+      })
     })
   })
 

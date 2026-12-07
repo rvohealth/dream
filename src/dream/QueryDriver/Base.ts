@@ -280,9 +280,15 @@ export default class QueryDriverBase<DreamInstance extends Dream> {
    * is retried. `createOrUndestroyBy` asks it of an error raised by its insert
    * inside {@link withSavepoint}, to tell a collision it recovers from by
    * finding the conflicting record from any other failure, which it rethrows.
+   * It passes `table`, so that a violation on another table, such as one
+   * raised by a create hook's write, is not taken for the insert colliding.
+   *
+   * @param error - the error to check
+   * @param table - when given, report true only for a violation on this
+   * table; a driver that cannot tell the table ignores it
    */
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  public static isUniqueConstraintViolation(error: unknown): boolean {
+  public static isUniqueConstraintViolation(error: unknown, table?: string): boolean {
     return false
   }
 
