@@ -582,13 +582,31 @@ export default class DreamClassTransactionBuilder<
    * updated with `with` and is not undestroyed. If no record is found, then a
    * new record is created from the attributes, `with` and `createWith`.
    *
+   * The lookup removes only the SoftDelete default scope, so a record hidden by
+   * any other default scope is not found.
+   *
    * The whole call runs inside the given transaction, so it is rolled back
-   * with it. If the model is not a SoftDelete model, this will raise an
-   * exception.
+   * with it. Unlike the static `undestroyOrCreateBy`, it is not run again when
+   * a concurrent writer undoes the transaction (a deadlock, or a unique
+   * constraint refusing the COMMIT): the error reaches the caller, who can retry
+   * the whole transaction.
+   *
+   * A soft-deleted match is undestroyed and then saved with `with`, so its
+   * update hooks run twice; the second time, the after hooks run only when
+   * `with` changes an attribute.
+   *
+   * Two simultaneous calls with the same attributes can both find no record
+   * and both insert one. When a unique index covers the attributes, the second
+   * call raises the database's unique-violation error.
+   *
+   * If the model is not a SoftDelete model, this will raise an exception.
    *
    * ```ts
    * await ApplicationModel.transaction(async txn => {
-   *   await User.txn(txn).undestroyOrCreateBy({ email }, { with: { name: 'Alice' } })
+   *   await User.txn(txn).undestroyOrCreateBy(
+   *     { email },
+   *     { with: { name: 'Alice' }, createWith: { password } }
+   *   )
    * })
    * ```
    *

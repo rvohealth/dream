@@ -1668,12 +1668,31 @@ export default class Dream {
    * new record is created from the attributes, `with` and `createWith`.
    *
    * The lookup removes only the SoftDelete default scope, so a record hidden by
-   * any other default scope is not found. The whole call runs in one
-   * transaction. If the model is not a SoftDelete model, this will raise an
-   * exception.
+   * any other default scope is not found.
+   *
+   * The whole call runs in one transaction that Dream opens, so a failure at
+   * any step, such as saving `with` after the undestroy, rolls back the
+   * undestroy as well. When that transaction is undone by a concurrent writer
+   * (a deadlock, or a unique constraint refusing the COMMIT), Dream runs the
+   * whole call again, up to 3 attempts in all, so before hooks can run more
+   * than once. To run it inside a transaction of your own, use
+   * `User.txn(txn).undestroyOrCreateBy(...)`, which is not retried.
+   *
+   * A soft-deleted match is undestroyed and then saved with `with`, so its
+   * update hooks run twice; the second time, the after hooks run only when
+   * `with` changes an attribute.
+   *
+   * Two simultaneous calls with the same attributes can both find no record
+   * and both insert one. When a unique index covers the attributes, the second
+   * call raises the database's unique-violation error.
+   *
+   * If the model is not a SoftDelete model, this will raise an exception.
    *
    * ```ts
-   * const user = await User.undestroyOrCreateBy({ email }, { with: { name: 'Alice' } })
+   * const user = await User.undestroyOrCreateBy(
+   *   { email },
+   *   { with: { name: 'Alice' }, createWith: { password } }
+   * )
    * ```
    *
    * @param attributes - The base attributes for finding which record to restore or update, also used when creating
