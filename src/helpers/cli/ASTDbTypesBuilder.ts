@@ -174,10 +174,11 @@ function columnType(column: IntrospectedColumn, enumTypeNames: Map<string, strin
  * The type of a json/jsonb column a model declares with `@deco.JSON`: the
  * declared shape's type, wrapped for the column (an array of it for a
  * json[]/jsonb[] column, `| null` when the column allows null), all wrapped in
- * `Generated<>` when an insert may leave it out. A shape with a `date` or
- * `date-time` string reads back a string but takes a `CalendarDate` or a
- * `DateTime` for it too, so its read and write types differ, which a
- * `ColumnType<Read, Write, Write>` expresses.
+ * `Generated<>` when an insert may leave it out. A shape with a `date`,
+ * `date-time`, `clock-time` or `clock-time-tz` string reads back a string but
+ * takes a `CalendarDate`, `DateTime`, `ClockTime` or `ClockTimeTz` for it too,
+ * so its read and write types differ, which a `ColumnType<Read, Write, Write>`
+ * expresses.
  */
 function declaredShapeColumnType(types: DeclaredShapeTypes, column: IntrospectedColumn) {
   const type = types.same
