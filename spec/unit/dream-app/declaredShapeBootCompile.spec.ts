@@ -3,6 +3,9 @@ import Decorators from '../../../src/decorators/Decorators.js'
 import DreamApp, { DreamAppInitOptions } from '../../../src/dream-app/index.js'
 import Dream from '../../../src/Dream.js'
 import ModelDeclaredShapeDoesNotCompile from '../../../src/errors/ModelDeclaredShapeDoesNotCompile.js'
+import ModelDeclaredShapeNamesUnrecognizedType from '../../../src/errors/ModelDeclaredShapeNamesUnrecognizedType.js'
+import UnrecognizedOpenapiShape from '../../../src/errors/openapi/UnrecognizedOpenapiShape.js'
+import { openapiShorthandPrimitiveTypes } from '../../../src/dream/constants.js'
 import { validateDeclaredShape } from '../../../src/openapi/declaredShape.js'
 import { DreamColumn } from '../../../src/types/dream.js'
 import ApplicationModel from '../../../test-app/app/models/ApplicationModel.js'
@@ -266,6 +269,94 @@ describe('DreamApp#init compiles every declared shape', () => {
     expect(
       validateDeclaredShape(CombinatorNamedPropertiesModel, 'jsonbData', { oneOf: 'a', anyOf: 'b' }).isValid
     ).toBe(false)
+  })
+
+  it('boots shapes naming every Dream shorthand, plain, nullable and as an object’s `type`, and OpenAPI-native object shapes', async () => {
+    const properties: Record<string, unknown> = {
+      uuidFormat: { type: 'string', format: 'uuid' },
+      object: { type: 'object' },
+      nullableObject: { type: ['object', 'null'] },
+      array: { type: 'array', items: 'string' },
+      nullableArray: { type: ['null', 'array'], items: ['integer', 'null'] },
+    }
+    for (const name of openapiShorthandPrimitiveTypes) {
+      properties[name] = name
+      properties[`${name}AsType`] = { type: name }
+      if (name === 'null') continue
+      properties[`${name}Nullable`] = [name, 'null']
+      properties[`${name}NullFirst`] = ['null', name]
+      properties[`${name}AsNullableType`] = { type: [name, 'null'] }
+    }
+
+    const deco = new Decorators<typeof EveryShorthandModel>()
+
+    class EveryShorthandModel extends ApplicationModel {
+      public override get table() {
+        return 'model_for_openapi_type_specs' as const
+      }
+
+      @deco.Virtual({ type: 'object', properties } as any)
+      public everything: unknown
+
+      @deco.Virtual({ anyOf: [...openapiShorthandPrimitiveTypes] } as any)
+      public anyShorthand: unknown
+    }
+
+    await expect(bootWith([EveryShorthandModel])).resolves.toBeInstanceOf(DreamApp)
+
+    for (const name of openapiShorthandPrimitiveTypes) {
+      const deco = new Decorators<typeof TopLevelShorthandModel>()
+
+      class TopLevelShorthandModel extends ApplicationModel {
+        public override get table() {
+          return 'model_for_openapi_type_specs' as const
+        }
+
+        @deco.Virtual(name)
+        public value: unknown
+      }
+
+      expect(() => processDynamicallyDefinedModels(TopLevelShorthandModel)).not.toThrow()
+    }
+  })
+
+  context('a shape that names a type Dream does not recognize', () => {
+    it('is refused when the models load, before the compile, under bypassDreamIntegrityChecks too', async () => {
+      const deco = new Decorators<typeof NullableTypoModel>()
+
+      class NullableTypoModel extends ApplicationModel {
+        public override get table() {
+          return 'model_for_openapi_type_specs' as const
+        }
+
+        @deco.Virtual(['bigint', 'null'])
+        public count: string | null
+
+        @deco.Virtual(['bgint', 'null'] as any)
+        public otherCount: string | null
+      }
+
+      await expect(bootWith([NullableTypoModel])).rejects.toThrow(ModelDeclaredShapeNamesUnrecognizedType)
+      await expect(bootWith([NullableTypoModel], { bypassDreamIntegrityChecks: true })).rejects.toThrow(
+        /@deco\.Virtual on NullableTypoModel#otherCount[\s\S]*'bgint'[\s\S]*Did you mean 'bigint'\?/
+      )
+    })
+
+    it('leaves a `type` array of recognized names that is not a nullable shorthand to the expansion and compile, which refuse it', async () => {
+      const deco = new Decorators<typeof ThreeTypeModel>()
+
+      class ThreeTypeModel extends ApplicationModel {
+        public override get table() {
+          return 'model_for_openapi_type_specs' as const
+        }
+
+        @deco.Virtual({ type: ['string', 'null', 'integer'] } as any)
+        public value: unknown
+      }
+
+      expect(() => processDynamicallyDefinedModels(ThreeTypeModel)).not.toThrow()
+      await expect(bootWith([ThreeTypeModel])).rejects.toThrow(UnrecognizedOpenapiShape)
+    })
   })
 
   context('under bypassDreamIntegrityChecks', () => {

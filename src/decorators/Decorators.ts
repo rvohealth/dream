@@ -265,7 +265,9 @@ export default class Decorators<TD extends typeof Dream, T extends Dream = Insta
    * shape is `'string'`. Pass `openapi` when the property holds a non-string
    * value, such as an object, a number, or an array; it accepts any shape
    * `@deco.Virtual` accepts, so it may not contain a reference
-   * (`$serializer`, `$serializable`, `$schema` or `$ref`). The shape describes
+   * (`$serializer`, `$serializable`, `$schema` or `$ref`) or name a type
+   * other than Dream's shorthands (and `'object'` or `'array'` as an object
+   * shape's `type`). The shape describes
    * the property's non-null value: whether it may be null comes from the
    * backing column, as for `@deco.JSON`, so when the backing column allows
    * null, `null` is added to the shape (a shape that already accepts null is
@@ -391,6 +393,13 @@ export default class Decorators<TD extends typeof Dream, T extends Dream = Insta
    * column with a reference, leave it undecorated and declare its shape in the
    * serializer's `.attribute(column, { openapi })` and, in Psychic, the request
    * body's `combining`.
+   *
+   * Every type name in the shape, at any depth, must be one of Dream's
+   * shorthands (`openapiShorthandPrimitiveTypes`, each also nullable as
+   * `['<name>', 'null']`), and an object shape's `type` may also be
+   * `'object'` or `'array'`. Any other name, such as a misspelled
+   * `'interger'`, is a compile error, and, should one get past the types, an
+   * error when the models load at boot that names the closest shorthand.
    *
    * On an STI model, declare `@deco.JSON` on the STI base: the column belongs
    * to the table the base and its children share, so it has one shape, which
@@ -751,6 +760,13 @@ export default class Decorators<TD extends typeof Dream, T extends Dream = Insta
    * `'json'`) and the shape that uses the reference in the serializer's
    * `.attribute(name, { openapi })` and, in Psychic, the request body's
    * `combining`.
+   *
+   * Every type name in the shape, at any depth, must be one of Dream's
+   * shorthands (`openapiShorthandPrimitiveTypes`, each also nullable as
+   * `['<name>', 'null']`), and an object shape's `type` may also be
+   * `'object'` or `'array'`. Any other name, such as a misspelled
+   * `'interger'`, is a compile error, and, should one get past the types, an
+   * error when the models load at boot that names the closest shorthand.
    *
    * @param openapi - Required. The OpenAPI shape that defines both the serializer OpenAPI shape and request body OpenAPI shape (in Psychic)
    * @returns A Virtual decorator

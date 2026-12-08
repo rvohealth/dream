@@ -3,6 +3,7 @@ import JSONDecoratorRequiresJsonColumn from '../../errors/JSONDecoratorRequiresJ
 import JSONDecoratorShapeAdmitsString from '../../errors/JSONDecoratorShapeAdmitsString.js'
 import JSONDecoratorShapeAllowsNull from '../../errors/JSONDecoratorShapeAllowsNull.js'
 import ModelDeclaredShapeContainsReference from '../../errors/ModelDeclaredShapeContainsReference.js'
+import ModelDeclaredShapeNamesUnrecognizedType from '../../errors/ModelDeclaredShapeNamesUnrecognizedType.js'
 import expandOpenapiShorthand from '../../openapi/expandOpenapiShorthand.js'
 import {
   OpenapiSchemaBodyShorthandWithoutRefs,
@@ -16,6 +17,7 @@ import {
 import { DecoratorContext } from '../DecoratorContextType.js'
 import { markDeclarationInMetadata } from '../helpers/declarationMetadata.js'
 import findOpenapiShapeReference from '../helpers/findOpenapiShapeReference.js'
+import findUnrecognizedOpenapiTypeName from '../helpers/findUnrecognizedOpenapiTypeName.js'
 import registerOnce from '../helpers/registerOnce.js'
 import { validatesImplementation } from './validation/Validates.js'
 
@@ -36,8 +38,8 @@ export const JSON_DECLARATION_METADATA_KEY = Symbol('dream:jsonDeclarationNames'
  * keep applying the column's nullability and array-ness), registers the
  * `declaredShape` validation that checks the column's value against it on
  * every save, and refuses, when
- * models are initialized at boot, a shape that contains a reference (one that
- * got past the types). It also marks the declaration on the class's decorator
+ * models are initialized at boot, a shape that contains a reference or names
+ * a type Dream does not recognize (one that got past the types). It also marks the declaration on the class's decorator
  * metadata, so `STI()` refuses it on an STI child when the child class is
  * defined.
  *
@@ -65,6 +67,18 @@ export default function JSONDecorator(shape: JSONColumnShape): any {
           key,
           reference.key,
           reference.path
+        )
+
+      const unrecognized = findUnrecognizedOpenapiTypeName(shape)
+      if (unrecognized)
+        throw new ModelDeclaredShapeNamesUnrecognizedType(
+          dreamClass,
+          '@deco.JSON',
+          key,
+          unrecognized.typeName,
+          unrecognized.path,
+          unrecognized.inTypeKeyword,
+          unrecognized.closestRecognizedName
         )
 
       registerOnce(

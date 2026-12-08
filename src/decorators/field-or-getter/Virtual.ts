@@ -1,8 +1,10 @@
 import Dream from '../../Dream.js'
 import ModelDeclaredShapeContainsReference from '../../errors/ModelDeclaredShapeContainsReference.js'
+import ModelDeclaredShapeNamesUnrecognizedType from '../../errors/ModelDeclaredShapeNamesUnrecognizedType.js'
 import { OpenapiSchemaBodyShorthandWithoutRefs, OpenapiShorthandPrimitiveTypes } from '../../types/openapi.js'
 import { DecoratorContext } from '../DecoratorContextType.js'
 import findOpenapiShapeReference from '../helpers/findOpenapiShapeReference.js'
+import findUnrecognizedOpenapiTypeName from '../helpers/findUnrecognizedOpenapiTypeName.js'
 import registerOnce from '../helpers/registerOnce.js'
 
 export default function Virtual(type: VirtualAttributeShape): any {
@@ -16,6 +18,18 @@ export default function Virtual(type: VirtualAttributeShape): any {
       const reference = findOpenapiShapeReference(type)
       if (reference)
         throw new ModelDeclaredShapeContainsReference(t, '@deco.Virtual', key, reference.key, reference.path)
+
+      const unrecognized = findUnrecognizedOpenapiTypeName(type)
+      if (unrecognized)
+        throw new ModelDeclaredShapeNamesUnrecognizedType(
+          t,
+          '@deco.Virtual',
+          key,
+          unrecognized.typeName,
+          unrecognized.path,
+          unrecognized.inTypeKeyword,
+          unrecognized.closestRecognizedName
+        )
 
       registerOnce(t, 'virtualAttributes', {
         property: key,

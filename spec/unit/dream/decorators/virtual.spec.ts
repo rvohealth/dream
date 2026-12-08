@@ -1,6 +1,7 @@
 import STI from '../../../../src/decorators/class/STI.js'
 import Decorators from '../../../../src/decorators/Decorators.js'
 import ModelDeclaredShapeContainsReference from '../../../../src/errors/ModelDeclaredShapeContainsReference.js'
+import ModelDeclaredShapeNamesUnrecognizedType from '../../../../src/errors/ModelDeclaredShapeNamesUnrecognizedType.js'
 import { DreamColumn } from '../../../../src/types/dream.js'
 import ApplicationModel from '../../../../test-app/app/models/ApplicationModel.js'
 import User from '../../../../test-app/app/models/User.js'
@@ -211,6 +212,145 @@ describe('@deco.Virtual', () => {
 
       expect(() => processDynamicallyDefinedModels(ConstRefModel)).toThrow(
         /`\$schema` at the top level of the shape/
+      )
+    })
+  })
+
+  context('with a shape that names a type Dream does not recognize', () => {
+    it('is a compile error, and throws when the models load, naming the closest shorthand and listing them all', () => {
+      const deco = new Decorators<typeof TopLevelTypoModel>()
+
+      class TopLevelTypoModel extends ApplicationModel {
+        public override get table() {
+          return 'users' as const
+        }
+
+        // @ts-expect-error a @deco.Virtual shape names only Dream's shorthands
+        @deco.Virtual('intergrrr')
+        public count: number
+      }
+
+      expect(() => processDynamicallyDefinedModels(TopLevelTypoModel)).toThrow(
+        ModelDeclaredShapeNamesUnrecognizedType
+      )
+      expect(() => processDynamicallyDefinedModels(TopLevelTypoModel)).toThrow(
+        /@deco\.Virtual on TopLevelTypoModel#count names a type\nDream does not recognize: 'intergrrr' at the top level of the shape[\s\S]*'boolean',[\s\S]*'uuid\[\]'[\s\S]*Did you mean 'integer'\? Declare it in place of 'intergrrr'/
+      )
+    })
+
+    it('throws when the models load for a name in `items`', () => {
+      const deco = new Decorators<typeof ItemsTypoModel>()
+
+      class ItemsTypoModel extends ApplicationModel {
+        public override get table() {
+          return 'users' as const
+        }
+
+        // @ts-expect-error a @deco.Virtual shape names only Dream's shorthands
+        @deco.Virtual({ type: 'array', items: 'uuids' })
+        public ids: string[]
+      }
+
+      expect(() => processDynamicallyDefinedModels(ItemsTypoModel)).toThrow(
+        /@deco\.Virtual on ItemsTypoModel#ids[\s\S]*'uuids' at `items`[\s\S]*Did you mean 'uuid'\?/
+      )
+    })
+
+    it('throws when the models load for a name in an object shape’s `type` array', () => {
+      const deco = new Decorators<typeof TypeArrayTypoModel>()
+
+      class TypeArrayTypoModel extends ApplicationModel {
+        public override get table() {
+          return 'users' as const
+        }
+
+        // @ts-expect-error a @deco.Virtual shape names only Dream's shorthands
+        @deco.Virtual({ type: ['intger', 'null'] })
+        public count: number | null
+      }
+
+      expect(() => processDynamicallyDefinedModels(TypeArrayTypoModel)).toThrow(
+        /'intger' at `type`[\s\S]*Did you mean 'integer'\?/
+      )
+    })
+
+    it('throws when the models load for a name in a `oneOf` branch', () => {
+      const deco = new Decorators<typeof OneOfTypoModel>()
+
+      class OneOfTypoModel extends ApplicationModel {
+        public override get table() {
+          return 'users' as const
+        }
+
+        @deco.Virtual({ oneOf: [{ type: 'object' }, 'bigint'] as any })
+        public value: unknown
+
+        @deco.Virtual({ oneOf: [{ type: 'object' }, 'bigintt'] as any })
+        public otherValue: unknown
+      }
+
+      expect(() => processDynamicallyDefinedModels(OneOfTypoModel)).toThrow(
+        /OneOfTypoModel#otherValue[\s\S]*'bigintt' at `oneOf\[1\]`[\s\S]*Did you mean 'bigint'\?/
+      )
+    })
+
+    it('is a compile error, and throws when the models load, for a bare `object` or `array`, saying what to declare instead', () => {
+      const objectDeco = new Decorators<typeof BareObjectModel>()
+
+      class BareObjectModel extends ApplicationModel {
+        public override get table() {
+          return 'users' as const
+        }
+
+        // @ts-expect-error a bare 'object' is not a shorthand
+        @objectDeco.Virtual('object')
+        public settings: object
+      }
+
+      const arrayDeco = new Decorators<typeof BareArrayModel>()
+
+      class BareArrayModel extends ApplicationModel {
+        public override get table() {
+          return 'users' as const
+        }
+
+        // @ts-expect-error a bare 'array' is not a shorthand
+        @arrayDeco.Virtual('array')
+        public tags: string[]
+      }
+
+      expect(() => processDynamicallyDefinedModels(BareObjectModel)).toThrow(
+        /'object' at the top level of the shape[\s\S]*Declare `\{ type: 'object' \}` \(with its `properties`\), or 'json' for any object,\nin place of 'object' in @deco\.Virtual on BareObjectModel#settings/
+      )
+      expect(() => processDynamicallyDefinedModels(BareArrayModel)).toThrow(
+        /'array' at the top level of the shape[\s\S]*Declare `\{ type: 'array', items: <shape> \}`, or an array shorthand such as\n'string\[\]', in place of 'array' in @deco\.Virtual on BareArrayModel#tags/
+      )
+    })
+
+    it('names no shorthand when none is near the unrecognized name', () => {
+      const deco = new Decorators<typeof FarTypoModel>()
+
+      class FarTypoModel extends ApplicationModel {
+        public override get table() {
+          return 'users' as const
+        }
+
+        @deco.Virtual('xyzzy' as any)
+        public value: unknown
+      }
+
+      let thrownError: unknown
+      try {
+        processDynamicallyDefinedModels(FarTypoModel)
+      } catch (err) {
+        thrownError = err
+      }
+
+      expect(thrownError).toBeInstanceOf(ModelDeclaredShapeNamesUnrecognizedType)
+      const message = (thrownError as Error).message
+      expect(message).not.toContain('Did you mean')
+      expect(message).toContain(
+        "Declare one of the names above, or a full OpenAPI shape, in place of\n'xyzzy' in @deco.Virtual on FarTypoModel#value."
       )
     })
   })
