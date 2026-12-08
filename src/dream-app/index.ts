@@ -359,9 +359,12 @@ export default class DreamApp {
    * writes the camelized keys back to the database.
    *
    * Set it in conf/dream.ts with `dreamApp.set('camelizeNestedJsonKeys', true)`,
-   * in a Psychic app too. Each database connection reads it when it opens,
-   * and Dream opens connections as soon as conf/dream.ts returns, so a value
-   * set later is ignored by the connections already open.
+   * in a Psychic app too, and nowhere else. Each database connection reads it
+   * once, when it opens: a primary opens as the app boots, right after
+   * conf/dream.ts returns, and a replica on its first query. A value set
+   * later, from a Psychic plugin for instance, can reach a replica but not its
+   * primary, so reads from the two disagree on key casing, and a record read
+   * from the replica, edited and saved writes the camelized keys back.
    */
   public get camelizeNestedJsonKeys() {
     return this._camelizeNestedJsonKeys
