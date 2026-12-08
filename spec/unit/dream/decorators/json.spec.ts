@@ -815,7 +815,7 @@ describe('@deco.JSON', () => {
   })
 
   context('with a value that is not a shape', () => {
-    it('is a compile error, and throws when the models load, for no shape at all, saying to declare one that admits no string', () => {
+    it('is a compile error, and throws when the models load, for no shape at all, saying to declare an object shape', () => {
       const deco = new Decorators<typeof NoShapeModel>()
 
       class NoShapeModel extends ApplicationModel {
@@ -830,7 +830,7 @@ describe('@deco.JSON', () => {
 
       expect(() => processDynamicallyDefinedModels(NoShapeModel)).toThrow(ModelDeclaredShapeIsNotAShape)
       expect(() => processDynamicallyDefinedModels(NoShapeModel)).toThrow(
-        /The shape passed to @deco\.JSON on NoShapeModel#jsonbData is not a shape: it is undefined\.[\s\S]*Declare the column's shape in @deco\.JSON on NoShapeModel#jsonbData, one that admits no\nstring, such as `@deco\.JSON\('string\[\]'\)` or an object shape/
+        /The shape passed to @deco\.JSON on NoShapeModel#jsonbData is not a shape: it is undefined\.[\s\S]*Declare the column's shape in @deco\.JSON on NoShapeModel#jsonbData as an object shape,\nsuch as `@deco\.JSON\(\{ type: 'object', properties: \{ \.\.\. \} \}\)`\. @deco\.JSON refuses\na shape that admits a string\./
       )
     })
 

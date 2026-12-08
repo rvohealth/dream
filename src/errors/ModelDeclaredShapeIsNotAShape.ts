@@ -50,9 +50,9 @@ ${this.fix(declaration)}`
   private fix(declaration: string) {
     switch (this.decoratorName) {
       case '@deco.JSON':
-        return `Declare the column's shape in @deco.JSON on ${declaration}, one that admits no
-string, such as \`@deco.JSON('string[]')\` or an object shape such as
-\`@deco.JSON({ type: 'object', properties: { ... } })\`.`
+        return `Declare the column's shape in @deco.JSON on ${declaration} as an object shape,
+such as \`@deco.JSON({ type: 'object', properties: { ... } })\`. @deco.JSON refuses
+a shape that admits a string.`
 
       case '@deco.Encrypted':
         return `Declare a shape in the \`openapi\` option of @deco.Encrypted on ${declaration},
