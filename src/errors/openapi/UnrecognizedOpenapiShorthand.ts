@@ -1,7 +1,9 @@
 /**
- * Thrown when an OpenAPI shape names, as a string, a type that is not one of
- * Dream's shorthands (`openapiShorthandPrimitiveTypes`), such as a misspelled
- * `'interger'` or a bare `'object'`.
+ * Thrown when the shape expansion (`expandOpenapiShorthand`) meets a string,
+ * at any depth, that is not one of Dream's shorthands
+ * (`openapiShorthandPrimitiveTypes`), such as a misspelled `'interger'` or a
+ * bare `'object'`. `openapiShorthandToOpenapi` does not expand: given such a
+ * string as the whole shape, it throws `UnrecognizedOpenapiShape`.
  *
  * Not exported: the shape is fixed rather than this caught.
  */
