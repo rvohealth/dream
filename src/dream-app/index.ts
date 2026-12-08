@@ -347,6 +347,26 @@ export default class DreamApp {
     return this._sortableScopeLockTimeout
   }
 
+  private _camelizeNestedJsonKeys: boolean = false
+  /**
+   * Whether keys inside json and jsonb values are camelized when a row is
+   * read, so a stored `{ hot_tub: true }` reads back as `{ hotTub: true }`.
+   * Defaults to false: keys inside json values read back exactly as stored.
+   * Column names are camelized into attribute names either way.
+   *
+   * Writes and `where` clauses never rename keys inside json values, so with
+   * this set to true, loading a record, editing a json value and saving it
+   * writes the camelized keys back to the database.
+   *
+   * Set it in conf/dream.ts with `dreamApp.set('camelizeNestedJsonKeys', true)`,
+   * in a Psychic app too. Each database connection reads it when it opens,
+   * and Dream opens connections as soon as conf/dream.ts returns, so a value
+   * set later is ignored by the connections already open.
+   */
+  public get camelizeNestedJsonKeys() {
+    return this._camelizeNestedJsonKeys
+  }
+
   private _primaryKeyType: LegacyCompatiblePrimaryKeyType = 'bigint'
   public get primaryKeyType() {
     return this._primaryKeyType
@@ -670,7 +690,9 @@ export default class DreamApp {
                                   ? number
                                   : ApplyOpt extends 'sortableScopeLockTimeout'
                                     ? number
-                                    : never,
+                                    : ApplyOpt extends 'camelizeNestedJsonKeys'
+                                      ? boolean
+                                      : never,
     secondaryOptions?: ApplyOpt extends 'db' ? DreamDbCredentialOptions : never
   ) {
     switch (applyOption) {
@@ -752,6 +774,10 @@ export default class DreamApp {
 
       case 'sortableScopeLockTimeout':
         this._sortableScopeLockTimeout = options as number
+        break
+
+      case 'camelizeNestedJsonKeys':
+        this._camelizeNestedJsonKeys = options as boolean
         break
 
       default: {
@@ -873,6 +899,7 @@ export type DreamAppSetOption =
   | 'paginationPageSize'
   | 'paginationMaxPageSize'
   | 'sortableScopeLockTimeout'
+  | 'camelizeNestedJsonKeys'
   | 'packageManager'
 
 export interface DreamDirectoryPaths {

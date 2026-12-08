@@ -22,11 +22,13 @@ import {
  *
  * the CamelCasePlugin every Dream connection carries: it turns each
  * attribute name a query names into the column name it queries, and each
- * column name a result row carries into a camelized key
+ * column name a result row carries into a camelized key. Keys inside a json
+ * or jsonb value a row carries are kept as stored, unless
+ * `camelizeNestedJsonKeys` is true, which camelizes them too.
  */
 export class DreamCamelCasePlugin extends CamelCasePlugin {
-  constructor() {
-    super({ underscoreBetweenUppercaseLetters: true })
+  constructor({ camelizeNestedJsonKeys = false }: { camelizeNestedJsonKeys?: boolean } = {}) {
+    super({ underscoreBetweenUppercaseLetters: true, maintainNestedObjectKeys: !camelizeNestedJsonKeys })
   }
 
   /**
@@ -67,7 +69,7 @@ export default class DreamDbConnection {
       },
 
       dialect: dialectProvider(connectionConf),
-      plugins: [new DreamCamelCasePlugin()],
+      plugins: [new DreamCamelCasePlugin({ camelizeNestedJsonKeys: dreamApp.camelizeNestedJsonKeys })],
     })
 
     const protectedName = protectAgainstPollutingAssignment(connectionName)

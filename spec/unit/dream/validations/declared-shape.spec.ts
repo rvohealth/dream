@@ -328,6 +328,43 @@ describe('a @deco.JSON shape checked at save', () => {
     })
   })
 
+  context('with a snake_case property', () => {
+    it('saves, reloads with the key as stored, and saves again', async () => {
+      const deco = new Decorators<typeof SnakeCaseJsonShapeModel>()
+
+      class SnakeCaseJsonShapeModel extends ApplicationModel {
+        public override get table() {
+          return 'model_for_openapi_type_specs' as const
+        }
+
+        public id: DreamColumn<SnakeCaseJsonShapeModel, 'id'>
+        public name: DreamColumn<SnakeCaseJsonShapeModel, 'name'>
+
+        @deco.JSON({
+          type: 'object',
+          properties: { hot_tub: 'boolean' },
+          required: ['hot_tub'],
+          additionalProperties: false,
+        })
+        public jsonbData: DreamColumn<SnakeCaseJsonShapeModel, 'jsonbData'>
+      }
+
+      SnakeCaseJsonShapeModel['defineAttributeAccessors']()
+      processDynamicallyDefinedModels(SnakeCaseJsonShapeModel)
+
+      const model = await SnakeCaseJsonShapeModel.create({
+        ...requiredAttributes,
+        jsonbData: { hot_tub: true },
+      } as any)
+
+      const reloaded = await SnakeCaseJsonShapeModel.findOrFail(model.id)
+      expect(reloaded.jsonbData).toEqual({ hot_tub: true })
+
+      await reloaded.update({ name: 'changed' })
+      expect((await SnakeCaseJsonShapeModel.findOrFail(model.id)).jsonbData).toEqual({ hot_tub: true })
+    })
+  })
+
   context('on an STI child of a base that declares the shape', () => {
     function defineJsonStiModels() {
       const deco = new Decorators<typeof JsonStiBase>()
