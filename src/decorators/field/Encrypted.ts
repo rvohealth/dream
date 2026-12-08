@@ -4,10 +4,12 @@ import defaultEncryptedColumnName from '../../encrypt/defaultEncryptedColumnName
 import InternalEncrypt from '../../encrypt/InternalEncrypt.js'
 import DoNotSetEncryptedFieldsDirectly from '../../errors/DoNotSetEncryptedFieldsDirectly.js'
 import ModelDeclaredShapeContainsReference from '../../errors/ModelDeclaredShapeContainsReference.js'
+import ModelDeclaredShapeNamesUnrecognizedType from '../../errors/ModelDeclaredShapeNamesUnrecognizedType.js'
 import columnAllowsNull from '../../helpers/db/columnAllowsNull.js'
 import { DecoratorContext } from '../DecoratorContextType.js'
 import { VirtualAttributeShape, VirtualAttributeStatement } from '../field-or-getter/Virtual.js'
 import findOpenapiShapeReference from '../helpers/findOpenapiShapeReference.js'
+import findUnrecognizedOpenapiTypeName from '../helpers/findUnrecognizedOpenapiTypeName.js'
 import registerOnce from '../helpers/registerOnce.js'
 import { validatesImplementation } from './validation/Validates.js'
 
@@ -47,6 +49,18 @@ export default function Encrypted(columnOrOptions?: string | EncryptedOptions): 
           key,
           reference.key,
           reference.path
+        )
+
+      const unrecognized = findUnrecognizedOpenapiTypeName(openapi)
+      if (unrecognized)
+        throw new ModelDeclaredShapeNamesUnrecognizedType(
+          dreamClass,
+          '@deco.Encrypted',
+          key,
+          unrecognized.typeName,
+          unrecognized.path,
+          unrecognized.inTypeKeyword,
+          unrecognized.closestRecognizedName
         )
 
       registerOnce(dreamClass, 'virtualAttributes', {

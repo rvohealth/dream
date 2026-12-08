@@ -265,7 +265,9 @@ export default class Decorators<TD extends typeof Dream, T extends Dream = Insta
    * shape is `'string'`. Pass `openapi` when the property holds a non-string
    * value, such as an object, a number, or an array; it accepts any shape
    * `@deco.Virtual` accepts, so it may not contain a reference
-   * (`$serializer`, `$serializable`, `$schema` or `$ref`). The shape describes
+   * (`$serializer`, `$serializable`, `$schema` or `$ref`) or name a type
+   * other than Dream's shorthands (and `'object'` or `'array'` as an object
+   * shape's `type`). The shape describes
    * the property's non-null value: whether it may be null comes from the
    * backing column, as for `@deco.JSON`, so when the backing column allows
    * null, `null` is added to the shape (a shape that already accepts null is
@@ -281,8 +283,9 @@ export default class Decorators<TD extends typeof Dream, T extends Dream = Insta
    * unset is not checked. The check reads no plaintext into the error, and it
    * does not fire `encryption:legacy-key-used` or change the backing column.
    * As for `@deco.JSON`, the check knows only the `ajv-formats` formats and
-   * Dream's `decimal` and `bigint`, and accepts any value for another
-   * `format`, such as one added through Psychic's `ajvOptions.init`.
+   * Dream's `decimal`, `bigint`, `clock-time` and `clock-time-tz`, and
+   * accepts any value for another `format`, such as one added through
+   * Psychic's `ajvOptions.init`.
    *
    * Sync writes the property's TypeScript type from its shape into the
    * generated schema, so `DreamColumn<User, 'mfaSettings'>` is the type of the
@@ -290,8 +293,9 @@ export default class Decorators<TD extends typeof Dream, T extends Dream = Insta
    * unknown }`, or that `| null` when the backing column allows null; see
    * `@deco.JSON` for how a shape is typed), and
    * `new`, `create`, `update` and, in Psychic, `paramsFor` take a value of the
-   * shape, where a `date` string also takes a `CalendarDate` and a
-   * `date-time` string a `DateTime`. When STI children declare one property
+   * shape, where a `date` string also takes a `CalendarDate`, a `date-time`
+   * (or `datetime`) string a `DateTime`, a `time` string a `ClockTime` and a
+   * `timetz` string a `ClockTimeTz`. When STI children declare one property
    * with different shapes, its type is the union of theirs. Re-run sync after
    * adding `@deco.Encrypted` or changing its shape.
    *
@@ -352,10 +356,11 @@ export default class Decorators<TD extends typeof Dream, T extends Dream = Insta
    * an element that is an array is refused too, at any depth: such an array
    * is sent to the database as a further dimension of the column's array.
    * Declare an object, array, number, integer or boolean shape, or wrap the
-   * string in an object. A shape whose own type is
-   * a string (`'string'`, `'date'`, `'date-time'`, `{ type: 'string' }`) is a
-   * compile error, and every shape that admits a string is an error when the
-   * app boots.
+   * string in an object. A shape whose own type is a string (`'string'`,
+   * `{ type: 'string' }`, or a shorthand that expands to one: `'date'`,
+   * `'date-time'`, `'datetime'`, `'time'`, `'timetz'`, `'bigint'`, `'uuid'`)
+   * is a compile error, and every shape that admits a string is an error when
+   * the app boots.
    *
    * Only a json/jsonb column may be decorated: decorating any other property is
    * a compile error, and, should one get past the types, an error when the
@@ -374,11 +379,13 @@ export default class Decorators<TD extends typeof Dream, T extends Dream = Insta
    * declared shape and throws on one that does not compile; the commands that
    * regenerate the schema skip that compile, and the error is then thrown when
    * the shape is first checked. The validator knows the `ajv-formats` formats
-   * (`date`, `date-time`, `email`, `uuid`, …) and Dream's `decimal` and
-   * `bigint`; any other `format` is treated as an annotation and accepts any
-   * value, including one an app adds through Psychic's `ajvOptions.init`,
-   * which only the request and response validators of that OpenAPI document
-   * or `@OpenAPI` endpoint check.
+   * (`date`, `date-time`, `email`, `uuid`, …) and Dream's `decimal`,
+   * `bigint`, `clock-time` (a time of day as `ClockTime` renders it, such as
+   * `14:30:45.123456`) and `clock-time-tz` (the same with an optional `Z` or
+   * `±HH:MM` offset, read as UTC without one); any other `format` is treated
+   * as an annotation and accepts any value, including one an app adds through
+   * Psychic's `ajvOptions.init`, which only the request and response
+   * validators of that OpenAPI document or `@OpenAPI` endpoint check.
    *
    * The shape may not contain a reference (`$serializer`, `$serializable`,
    * `$schema` or `$ref`) at any depth: that is a compile error, and, should one
@@ -386,6 +393,13 @@ export default class Decorators<TD extends typeof Dream, T extends Dream = Insta
    * column with a reference, leave it undecorated and declare its shape in the
    * serializer's `.attribute(column, { openapi })` and, in Psychic, the request
    * body's `combining`.
+   *
+   * Every type name in the shape, at any depth, must be one of Dream's
+   * shorthands (`openapiShorthandPrimitiveTypes`, each also nullable as
+   * `['<name>', 'null']`), and an object shape's `type` may also be
+   * `'object'` or `'array'`. Any other name, such as a misspelled
+   * `'interger'`, is a compile error, and, should one get past the types, an
+   * error when the models load at boot that names the closest shorthand.
    *
    * On an STI model, declare `@deco.JSON` on the STI base: the column belongs
    * to the table the base and its children share, so it has one shape, which
@@ -400,10 +414,12 @@ export default class Decorators<TD extends typeof Dream, T extends Dream = Insta
    * are optional unless `required` lists them, and an object takes keys it
    * does not declare unless it declares `additionalProperties: false`; an
    * `enum` is a union of its values; `anyOf` and `oneOf` are unions and
-   * `allOf` an intersection; a nullable column adds `| null`. A `date` or
-   * `date-time` string reads back as a string (the value is stored as JSON),
-   * and a write also takes a `CalendarDate` for a `date` and a `DateTime` for
-   * a `date-time`; a json[] or jsonb[] column keeps an assigned value as that
+   * `allOf` an intersection; a nullable column adds `| null`. A `date`,
+   * `date-time` (or `datetime`), `time` or `timetz` string reads back as a
+   * string (the value is stored as JSON), and a write also takes a
+   * `CalendarDate` for a `date`, a `DateTime` for a `date-time`, a
+   * `ClockTime` for a `time` and a `ClockTimeTz` for a `timetz`; a json[] or
+   * jsonb[] column keeps an assigned value as that
    * JSON, as a json/jsonb column keeps JSON text, so the string reads back
    * before a save as well as after one. The readers that bypass the getter
    * (`getAttribute`, `getAttributes`, `changedAttributes`, `changes`,
@@ -744,6 +760,13 @@ export default class Decorators<TD extends typeof Dream, T extends Dream = Insta
    * `'json'`) and the shape that uses the reference in the serializer's
    * `.attribute(name, { openapi })` and, in Psychic, the request body's
    * `combining`.
+   *
+   * Every type name in the shape, at any depth, must be one of Dream's
+   * shorthands (`openapiShorthandPrimitiveTypes`, each also nullable as
+   * `['<name>', 'null']`), and an object shape's `type` may also be
+   * `'object'` or `'array'`. Any other name, such as a misspelled
+   * `'interger'`, is a compile error, and, should one get past the types, an
+   * error when the models load at boot that names the closest shorthand.
    *
    * @param openapi - Required. The OpenAPI shape that defines both the serializer OpenAPI shape and request body OpenAPI shape (in Psychic)
    * @returns A Virtual decorator

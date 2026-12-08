@@ -1,4 +1,5 @@
 import { openapiShorthandPrimitiveTypes } from '../dream/constants.js'
+import UnrecognizedOpenapiShorthand from '../errors/openapi/UnrecognizedOpenapiShorthand.js'
 import {
   OpenapiPrimitiveTypes,
   OpenapiSchemaArray,
@@ -19,6 +20,7 @@ import {
   OpenapiShorthandPrimitiveTypes,
 } from '../types/openapi.js'
 import isBlankDescription from './isBlankDescription.js'
+import isOpenapiShorthand from './isOpenapiShorthand.js'
 import maybeNullOpenapiShorthandToOpenapiShorthand from './maybeNullOpenapiShorthandToOpenapiShorthand.js'
 import openapiShorthandToOpenapi from './openapiShorthandToOpenapi.js'
 
@@ -76,6 +78,14 @@ export interface ExpandOpenapiShorthandOptions {
  * type: 'string' } }`, and the same inside objects, arrays and compositions at
  * any depth. The input is never modified.
  *
+ * A string, at any depth, must be one of Dream's shorthands
+ * (`openapiShorthandPrimitiveTypes`): any other, a bare `'object'` or
+ * `'array'` included, throws `UnrecognizedOpenapiShorthand`, since no
+ * expansion of it would check or render the type its author meant. An array
+ * or an object it does not know is returned as given (see
+ * `unknownObjectStatement`), and a missing (`undefined`) shape, such as the
+ * `items` of an array that declares none, expands to `{ type: 'object' }`.
+ *
  * This is the one expansion of model-declared shapes (`@deco.JSON`,
  * `@deco.Virtual`, `@deco.Encrypted`), which contain no reference, and,
  * through `expandReference`, of every shape Psychic renders.
@@ -124,6 +134,9 @@ class OpenapiShorthandExpander {
       case 'unknown_object':
         return this.unknownObjectStatement(segment)
 
+      case 'unrecognized_shorthand':
+        throw new UnrecognizedOpenapiShorthand(segment)
+
       case undefined:
         return { type: 'object' }
     }
@@ -134,6 +147,9 @@ class OpenapiShorthandExpander {
    */
   private segmentType(segment: OpenapiShorthandSegment) {
     if (segment === undefined) return undefined
+    // checked before the object and array branches, which would read a bare
+    // `'object'` or `'array'` string as a shape of that type
+    if (typeof segment === 'string' && !isOpenapiShorthand(segment)) return 'unrecognized_shorthand'
 
     const objectSegment = segment as OpenapiSchemaObject
     const arraySegment = segment as OpenapiSchemaArray

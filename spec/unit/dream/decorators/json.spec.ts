@@ -5,6 +5,8 @@ import JSONDecoratorRequiresJsonColumn from '../../../../src/errors/JSONDecorato
 import JSONDecoratorShapeAdmitsString from '../../../../src/errors/JSONDecoratorShapeAdmitsString.js'
 import JSONDecoratorShapeAllowsNull from '../../../../src/errors/JSONDecoratorShapeAllowsNull.js'
 import ModelDeclaredShapeContainsReference from '../../../../src/errors/ModelDeclaredShapeContainsReference.js'
+import ModelDeclaredShapeNamesUnrecognizedType from '../../../../src/errors/ModelDeclaredShapeNamesUnrecognizedType.js'
+import { JSONColumnShape } from '../../../../src/decorators/field/JSON.js'
 import { DreamColumn } from '../../../../src/types/dream.js'
 import ApplicationModel from '../../../../test-app/app/models/ApplicationModel.js'
 import Composition from '../../../../test-app/app/models/Composition.js'
@@ -366,6 +368,49 @@ describe('@deco.JSON', () => {
       await expect(bootWith(DateTimeShapeModel)).rejects.toThrow(JSONDecoratorShapeAdmitsString)
     })
 
+    it('is a compile error, and throws when the app boots, for each shorthand that names a string format', async () => {
+      // @ts-expect-error a @deco.JSON shape may not admit a string
+      const bigintShape: JSONColumnShape = 'bigint'
+      // @ts-expect-error a @deco.JSON shape may not admit a string
+      const uuidShape: JSONColumnShape = 'uuid'
+      // @ts-expect-error a @deco.JSON shape may not admit a string
+      const datetimeShape: JSONColumnShape = 'datetime'
+      // @ts-expect-error a @deco.JSON shape may not admit a string
+      const timeShape: JSONColumnShape = { type: 'time' }
+      // @ts-expect-error a @deco.JSON shape may not admit a string
+      const timetzShape: JSONColumnShape = { type: 'timetz' }
+
+      for (const shape of [bigintShape, uuidShape, datetimeShape, timeShape, timetzShape]) {
+        const deco = new Decorators<typeof FormattedStringShapeModel>()
+
+        class FormattedStringShapeModel extends ApplicationModel {
+          public override get table() {
+            return 'model_for_openapi_type_specs' as const
+          }
+
+          @deco.JSON(shape)
+          public jsonbData: DreamColumn<FormattedStringShapeModel, 'jsonbData'>
+        }
+
+        await expect(bootWith(FormattedStringShapeModel)).rejects.toThrow(JSONDecoratorShapeAdmitsString)
+      }
+    })
+
+    it('accepts an array of a shorthand that names a string format on a json/jsonb column', async () => {
+      const deco = new Decorators<typeof FormattedStringArrayModel>()
+
+      class FormattedStringArrayModel extends ApplicationModel {
+        public override get table() {
+          return 'model_for_openapi_type_specs' as const
+        }
+
+        @deco.JSON('uuid[]')
+        public jsonbData: DreamColumn<FormattedStringArrayModel, 'jsonbData'>
+      }
+
+      await expect(bootWith(FormattedStringArrayModel)).resolves.toBeInstanceOf(DreamApp)
+    })
+
     it('throws when the app boots on an anyOf with a string branch', async () => {
       const deco = new Decorators<typeof StringAnyOfModel>()
 
@@ -670,6 +715,101 @@ describe('@deco.JSON', () => {
       }
 
       expect(() => processDynamicallyDefinedModels(RefNamedPropertyModel)).not.toThrow()
+    })
+  })
+
+  context('with a shape that names a type Dream does not recognize', () => {
+    it('is a compile error, and throws when the models load, for a name in `properties`', () => {
+      const deco = new Decorators<typeof PropertyTypoModel>()
+
+      class PropertyTypoModel extends ApplicationModel {
+        public override get table() {
+          return 'model_for_openapi_type_specs' as const
+        }
+
+        // @ts-expect-error a @deco.JSON shape names only Dream's shorthands
+        @deco.JSON({ type: 'object', properties: { count: 'interger' } })
+        public jsonbData: DreamColumn<PropertyTypoModel, 'jsonbData'>
+      }
+
+      expect(() => processDynamicallyDefinedModels(PropertyTypoModel)).toThrow(
+        ModelDeclaredShapeNamesUnrecognizedType
+      )
+      expect(() => processDynamicallyDefinedModels(PropertyTypoModel)).toThrow(
+        /@deco\.JSON on PropertyTypoModel#jsonbData names a type\nDream does not recognize: 'interger' at `properties\.count`[\s\S]*Did you mean 'integer'\?/
+      )
+    })
+
+    it('throws when the models load for a name in `additionalProperties`', () => {
+      const deco = new Decorators<typeof AdditionalPropertiesTypoModel>()
+
+      class AdditionalPropertiesTypoModel extends ApplicationModel {
+        public override get table() {
+          return 'model_for_openapi_type_specs' as const
+        }
+
+        @deco.JSON({ type: 'object', additionalProperties: 'nmber' } as any)
+        public jsonbData: DreamColumn<AdditionalPropertiesTypoModel, 'jsonbData'>
+      }
+
+      expect(() => processDynamicallyDefinedModels(AdditionalPropertiesTypoModel)).toThrow(
+        /'nmber' at `additionalProperties`[\s\S]*Did you mean 'number'\?/
+      )
+    })
+
+    it('throws when the models load for a name in an `anyOf` branch', () => {
+      const deco = new Decorators<typeof AnyOfTypoModel>()
+
+      class AnyOfTypoModel extends ApplicationModel {
+        public override get table() {
+          return 'model_for_openapi_type_specs' as const
+        }
+
+        @deco.JSON({ anyOf: [{ type: 'object' }, 'boolen[]'] } as any)
+        public jsonbData: DreamColumn<AnyOfTypoModel, 'jsonbData'>
+      }
+
+      expect(() => processDynamicallyDefinedModels(AnyOfTypoModel)).toThrow(
+        /'boolen\[\]' at `anyOf\[1\]`[\s\S]*Did you mean 'boolean\[\]'\?/
+      )
+    })
+
+    it('throws when the models load for a name deep in the shape', () => {
+      const deco = new Decorators<typeof DeepTypoModel>()
+
+      class DeepTypoModel extends ApplicationModel {
+        public override get table() {
+          return 'model_for_openapi_type_specs' as const
+        }
+
+        // @ts-expect-error a @deco.JSON shape names only Dream's shorthands
+        @deco.JSON({
+          type: 'array',
+          items: { type: 'object', properties: { tags: { type: 'array', items: { type: 'strin' } } } },
+        })
+        public jsonbData: DreamColumn<DeepTypoModel, 'jsonbData'>
+      }
+
+      expect(() => processDynamicallyDefinedModels(DeepTypoModel)).toThrow(
+        /'strin' at `items\.properties\.tags\.items\.type`[\s\S]*Did you mean 'string'\?/
+      )
+    })
+
+    it('throws when the models load for a name given to a property named `oneOf`, reading it as a property', () => {
+      const deco = new Decorators<typeof CombinatorNamedPropertyTypoModel>()
+
+      class CombinatorNamedPropertyTypoModel extends ApplicationModel {
+        public override get table() {
+          return 'model_for_openapi_type_specs' as const
+        }
+
+        @deco.JSON({ type: 'object', properties: { oneOf: 'dat' } } as any)
+        public jsonbData: DreamColumn<CombinatorNamedPropertyTypoModel, 'jsonbData'>
+      }
+
+      expect(() => processDynamicallyDefinedModels(CombinatorNamedPropertyTypoModel)).toThrow(
+        /'dat' at `properties\.oneOf`[\s\S]*Did you mean 'date'\?/
+      )
     })
   })
 })

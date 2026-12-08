@@ -1,4 +1,5 @@
 import DreamApp from '../../../src/dream-app/index.js'
+import UnrecognizedOpenapiShorthand from '../../../src/errors/openapi/UnrecognizedOpenapiShorthand.js'
 import createOpenapiAjv from '../../../src/openapi/createOpenapiAjv.js'
 import expandOpenapiShorthand, {
   ExpandOpenapiShorthandOptions,
@@ -39,12 +40,38 @@ describe('expandOpenapiShorthand', () => {
     expect(subject('date')).toEqual({ type: 'string', format: 'date' })
     expect(subject('date-time')).toEqual({ type: 'string', format: 'date-time' })
     expect(subject('decimal')).toEqual({ type: 'number', format: 'decimal' })
+    expect(subject('bigint')).toEqual({ type: 'string', format: 'bigint' })
+    expect(subject('uuid')).toEqual({ type: 'string', format: 'uuid' })
+    expect(subject('datetime')).toEqual({ type: 'string', format: 'date-time' })
+    expect(subject('time')).toEqual({ type: 'string', format: 'clock-time' })
+    expect(subject('timetz')).toEqual({ type: 'string', format: 'clock-time-tz' })
+  })
+
+  it('checks each value of a computed string shorthand against its format', () => {
+    const cases: [OpenapiShorthandSegment, string, string][] = [
+      ['bigint', '9007199254740993', '12a'],
+      ['uuid', '123e4567-e89b-12d3-a456-426614174000', 'not-a-uuid'],
+      ['datetime', '2026-12-08T10:00:00Z', '2026-12-08'],
+      ['time', '14:30:45.123456', '25:00'],
+      ['timetz', '14:30:45.123456-05:00', '14:30:45+16:00'],
+    ]
+
+    for (const [shorthand, valid, invalid] of cases) {
+      expect(validates(subject(shorthand), valid)).toBe(true)
+      expect(validates(subject(shorthand), invalid)).toBe(false)
+    }
   })
 
   it('expands nullable shorthands', () => {
     expect(subject(['string', 'null'])).toEqual({ type: ['string', 'null'] })
     expect(subject(['null', 'date-time'])).toEqual({ type: ['string', 'null'], format: 'date-time' })
     expect(subject(['integer[]', 'null'])).toEqual({ type: ['array', 'null'], items: { type: 'integer' } })
+    expect(subject(['uuid', 'null'])).toEqual({ type: ['string', 'null'], format: 'uuid' })
+    expect(subject(['null', 'timetz'])).toEqual({ type: ['string', 'null'], format: 'clock-time-tz' })
+    expect(subject(['bigint[]', 'null'])).toEqual({
+      type: ['array', 'null'],
+      items: { type: 'string', format: 'bigint' },
+    })
   })
 
   it('expands undefined to an object', () => {
@@ -64,6 +91,44 @@ describe('expandOpenapiShorthand', () => {
     })
   })
 
+  context('a string that is not a Dream shorthand', () => {
+    it('throws, naming the string and where the shorthands are listed', () => {
+      expect(() => subject('bigintt' as any)).toThrow(UnrecognizedOpenapiShorthand)
+      expect(() => subject('jsonb' as any)).toThrow(
+        /Unrecognized OpenAPI shorthand: "jsonb"[\s\S]*openapiShorthandPrimitiveTypes[\s\S]*@rvoh\/dream\/openapi/
+      )
+    })
+
+    it('throws wherever it is nested: in properties, items, additionalProperties and each combinator', () => {
+      const shapes = [
+        { type: 'object', properties: { id: 'uuuid' } },
+        { type: 'array', items: 'intger' },
+        { type: 'object', additionalProperties: 'nmber' },
+        { anyOf: ['string', 'strng'] },
+        { oneOf: [{ type: 'object', properties: { at: 'datetme' } }] },
+        { allOf: [{ type: 'array', items: { type: 'object', properties: { n: 'numbr' } } }] },
+      ]
+
+      for (const shape of shapes) expect(() => subject(shape as any)).toThrow(UnrecognizedOpenapiShorthand)
+    })
+
+    it('throws for a bare `object` or `array`, which only an object shape’s `type` may name, saying what to declare instead', () => {
+      expect(() => subject('object' as any)).toThrow(
+        /Unrecognized OpenAPI shorthand: "object"[\s\S]*`\{ type: 'object' \}`/
+      )
+      expect(() => subject({ type: 'object', properties: { settings: 'object' } } as any)).toThrow(
+        UnrecognizedOpenapiShorthand
+      )
+      expect(() => subject('array' as any)).toThrow(
+        /Unrecognized OpenAPI shorthand: "array"[\s\S]*`\{ type: 'array', items: <shape> \}`/
+      )
+    })
+
+    it('still expands an array without items, whose items are undefined, to an array of objects', () => {
+      expect(subject({ type: 'array' } as any)).toEqual({ type: 'array', items: { type: 'object' } })
+    })
+  })
+
   context('objects', () => {
     it('preserves description', () => {
       expect(subject({ type: 'string', description: 'hi' })).toEqual({
@@ -80,6 +145,14 @@ describe('expandOpenapiShorthand', () => {
       expect(subject({ type: 'decimal' })).toEqual({ type: 'number', format: 'decimal' })
       expect(subject({ type: 'date' })).toEqual({ type: 'string', format: 'date' })
       expect(subject({ type: 'date-time' })).toEqual({ type: 'string', format: 'date-time' })
+      expect(subject({ type: 'bigint' })).toEqual({ type: 'string', format: 'bigint' })
+      expect(subject({ type: 'uuid' })).toEqual({ type: 'string', format: 'uuid' })
+      expect(subject({ type: 'datetime' })).toEqual({ type: 'string', format: 'date-time' })
+      expect(subject({ type: 'time' })).toEqual({ type: 'string', format: 'clock-time' })
+      expect(subject({ type: ['timetz', 'null'] })).toEqual({
+        type: ['string', 'null'],
+        format: 'clock-time-tz',
+      })
     })
 
     it('keeps the other keys of an object primitive', () => {
@@ -114,6 +187,14 @@ describe('expandOpenapiShorthand', () => {
       expect(subject({ type: ['string[]', 'null'] } as any)).toEqual({
         type: ['array', 'null'],
         items: { type: 'string' },
+      })
+      expect(subject({ type: 'uuid[]' })).toEqual({
+        type: 'array',
+        items: { type: 'string', format: 'uuid' },
+      })
+      expect(subject({ type: 'time[]' })).toEqual({
+        type: 'array',
+        items: { type: 'string', format: 'clock-time' },
       })
     })
 
@@ -225,6 +306,14 @@ describe('expandOpenapiShorthand', () => {
       expect(subject('date-time[]')).toEqual({
         type: 'array',
         items: { type: 'string', format: 'date-time' },
+      })
+      expect(subject('bigint[]')).toEqual({ type: 'array', items: { type: 'string', format: 'bigint' } })
+      expect(subject('uuid[]')).toEqual({ type: 'array', items: { type: 'string', format: 'uuid' } })
+      expect(subject('datetime[]')).toEqual({ type: 'array', items: { type: 'string', format: 'date-time' } })
+      expect(subject('time[]')).toEqual({ type: 'array', items: { type: 'string', format: 'clock-time' } })
+      expect(subject('timetz[]')).toEqual({
+        type: 'array',
+        items: { type: 'string', format: 'clock-time-tz' },
       })
     })
 

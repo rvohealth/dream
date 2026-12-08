@@ -66,7 +66,16 @@ function simpleOpenapiShorthandToOpenapi(
     case 'date':
       return { type: 'string', format: 'date' }
     case 'date-time':
+    case 'datetime':
       return { type: 'string', format: 'date-time' }
+    case 'bigint':
+      return { type: 'string', format: 'bigint' }
+    case 'uuid':
+      return { type: 'string', format: 'uuid' }
+    case 'time':
+      return { type: 'string', format: 'clock-time' }
+    case 'timetz':
+      return { type: 'string', format: 'clock-time-tz' }
     case 'decimal':
       return { type: 'number', format: 'decimal' }
     case 'integer':
@@ -85,7 +94,16 @@ function simpleOpenapiShorthandToOpenapi(
     case 'date[]':
       return { type: 'array', items: { type: 'string', format: 'date' } }
     case 'date-time[]':
+    case 'datetime[]':
       return { type: 'array', items: { type: 'string', format: 'date-time' } }
+    case 'bigint[]':
+      return { type: 'array', items: { type: 'string', format: 'bigint' } }
+    case 'uuid[]':
+      return { type: 'array', items: { type: 'string', format: 'uuid' } }
+    case 'time[]':
+      return { type: 'array', items: { type: 'string', format: 'clock-time' } }
+    case 'timetz[]':
+      return { type: 'array', items: { type: 'string', format: 'clock-time-tz' } }
     case 'decimal[]':
       return { type: 'array', items: { type: 'number', format: 'decimal' } }
     case 'integer[]':

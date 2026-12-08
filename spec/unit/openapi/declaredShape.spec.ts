@@ -12,6 +12,9 @@ import {
 } from '../../../src/openapi/openapiSchemaNullability.js'
 import { DreamColumn } from '../../../src/types/dream.js'
 import { OpenapiSchemaBody } from '../../../src/types/openapi.js'
+import ClockTime from '../../../src/utils/datetime/ClockTime.js'
+import ClockTimeTz from '../../../src/utils/datetime/ClockTimeTz.js'
+import { DateTime } from '../../../src/utils/datetime/DateTime.js'
 import ApplicationModel from '../../../test-app/app/models/ApplicationModel.js'
 import Composition from '../../../test-app/app/models/Composition.js'
 import User from '../../../test-app/app/models/User.js'
@@ -44,6 +47,36 @@ function jsonShapesModel() {
 
   processDynamicallyDefinedModels(JsonShapesModel)
   return JsonShapesModel
+}
+
+function formattedStringShapesModel() {
+  const deco = new Decorators<typeof FormattedStringShapesModel>()
+
+  class FormattedStringShapesModel extends ApplicationModel {
+    public override get table() {
+      return 'model_for_openapi_type_specs' as const
+    }
+
+    public id: DreamColumn<FormattedStringShapesModel, 'id'>
+
+    // nullable jsonb
+    @deco.JSON({
+      type: 'object',
+      properties: {
+        count: 'bigint',
+        externalId: 'uuid',
+        relatedIds: 'uuid[]',
+        happenedAt: 'datetime',
+        opensAt: 'time',
+        closesAt: ['timetz', 'null'],
+      },
+    })
+    public jsonbData: DreamColumn<FormattedStringShapesModel, 'jsonbData'>
+  }
+
+  FormattedStringShapesModel['defineAttributeAccessors']()
+  processDynamicallyDefinedModels(FormattedStringShapesModel)
+  return FormattedStringShapesModel
 }
 
 function encryptedShapesModel() {
@@ -275,6 +308,56 @@ describe('declared shapes', () => {
 
     it('throws for a property that declares no shape', () => {
       expect(() => validateDeclaredShape(User, 'email', 'a@b')).toThrow(/User#email declares no shape/)
+    })
+
+    context('a shorthand that names a string format, checked at save', () => {
+      // this dynamically defined model is typed by the undecorated test-app
+      // column, hence the casts
+      const valid = {
+        count: '9007199254740993',
+        externalId: '123e4567-e89b-12d3-a456-426614174000',
+        relatedIds: ['123e4567-e89b-12d3-a456-426614174000'],
+        happenedAt: '2026-12-08T10:30:00.000Z',
+        opensAt: '09:00',
+        closesAt: '17:00:00.000000-05:00',
+      }
+
+      it('accepts a value of each format, given as a string', () => {
+        const FormattedStringShapesModel = formattedStringShapesModel()
+        expect(FormattedStringShapesModel.new({ jsonbData: valid as any }).isValid).toBe(true)
+        expect(
+          FormattedStringShapesModel.new({ jsonbData: { ...valid, closesAt: null } as any }).isValid
+        ).toBe(true)
+      })
+
+      it('accepts a DateTime for a datetime, a ClockTime for a time and a ClockTimeTz for a timetz', () => {
+        const FormattedStringShapesModel = formattedStringShapesModel()
+        const model = FormattedStringShapesModel.new({
+          jsonbData: {
+            ...valid,
+            happenedAt: DateTime.fromISO('2026-12-08T10:30:00.000Z', { zone: 'UTC' }),
+            opensAt: ClockTime.fromISO('09:00:00.123456'),
+            closesAt: ClockTimeTz.fromISO('17:00:00-05:00'),
+          } as any,
+        })
+
+        expect(model.isValid).toBe(true)
+      })
+
+      it.each([
+        ['count', '12a'],
+        ['externalId', 'not-a-uuid'],
+        ['relatedIds', ['not-a-uuid']],
+        ['happenedAt', '2026-12-08'],
+        ['opensAt', '25:00'],
+        ['opensAt', ClockTimeTz.fromISO('09:00:00-05:00')],
+        ['closesAt', '14:30:45+16:00'],
+      ])('refuses %s set to %s', (property, value) => {
+        const FormattedStringShapesModel = formattedStringShapesModel()
+        expect(
+          FormattedStringShapesModel.new({ jsonbData: { ...valid, [property]: value } as any }).isValid
+        ).toBe(false)
+      })
     })
   })
 })

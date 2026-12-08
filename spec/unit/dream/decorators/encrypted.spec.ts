@@ -3,6 +3,7 @@ import Decorators from '../../../../src/decorators/Decorators.js'
 import DreamApp, { EncryptionLegacyKeyUsedEvent } from '../../../../src/dream-app/index.js'
 import Encrypt from '../../../../src/encrypt/index.js'
 import ModelDeclaredShapeContainsReference from '../../../../src/errors/ModelDeclaredShapeContainsReference.js'
+import ModelDeclaredShapeNamesUnrecognizedType from '../../../../src/errors/ModelDeclaredShapeNamesUnrecognizedType.js'
 import { declaredShapeSchema, validateDeclaredShape } from '../../../../src/openapi/declaredShape.js'
 import { DreamColumn } from '../../../../src/types/dream.js'
 import { DateTime } from '../../../../src/utils/datetime/DateTime.js'
@@ -681,6 +682,65 @@ describe('@Encrypted', () => {
 
       expect(() => processDynamicallyDefinedModels(ConstRefModel)).toThrow(
         /`\$schema` at `properties\.token`/
+      )
+    })
+  })
+
+  context('with an openapi shape that names a type Dream does not recognize', () => {
+    it('is a compile error, and throws when the models load, for a name in a nullable shorthand', () => {
+      const deco = new Decorators<typeof NullableTypoModel>()
+
+      class NullableTypoModel extends ApplicationModel {
+        public override get table() {
+          return 'users' as const
+        }
+
+        // @ts-expect-error a @deco.Encrypted shape names only Dream's shorthands
+        @deco.Encrypted({ openapi: ['strng', 'null'] })
+        public secret: string | null
+      }
+
+      expect(() => processDynamicallyDefinedModels(NullableTypoModel)).toThrow(
+        ModelDeclaredShapeNamesUnrecognizedType
+      )
+      expect(() => processDynamicallyDefinedModels(NullableTypoModel)).toThrow(
+        /@deco\.Encrypted on NullableTypoModel#secret names a type\nDream does not recognize: 'strng' at the top level of the shape[\s\S]*Did you mean 'string'\?/
+      )
+    })
+
+    it('throws when the models load for an object shape’s `type`, suggesting `object`, which only a `type` may name', () => {
+      const deco = new Decorators<typeof ObjectTypeTypoModel>()
+
+      class ObjectTypeTypoModel extends ApplicationModel {
+        public override get table() {
+          return 'users' as const
+        }
+
+        @deco.Encrypted({ openapi: { type: 'objct', properties: { token: 'string' } } as any })
+        public secret: unknown
+      }
+
+      expect(() => processDynamicallyDefinedModels(ObjectTypeTypoModel)).toThrow(
+        /@deco\.Encrypted on ObjectTypeTypoModel#secret[\s\S]*'objct' at `type`[\s\S]*Did you mean 'object'\?/
+      )
+    })
+
+    it('throws when the models load for a name in an `allOf` branch', () => {
+      const deco = new Decorators<typeof AllOfTypoModel>()
+
+      class AllOfTypoModel extends ApplicationModel {
+        public override get table() {
+          return 'users' as const
+        }
+
+        @deco.Encrypted({
+          openapi: { allOf: [{ type: 'object', properties: { at: { type: 'datetime' } } }, 'timez'] } as any,
+        })
+        public secret: unknown
+      }
+
+      expect(() => processDynamicallyDefinedModels(AllOfTypoModel)).toThrow(
+        /'timez' at `allOf\[1\]`[\s\S]*Did you mean 'time'\?/
       )
     })
   })

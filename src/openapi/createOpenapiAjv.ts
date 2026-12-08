@@ -23,7 +23,18 @@ export type OpenapiAjv = Ajv2020
  * declared-shape checker and Psychic's request and response validators alike,
  * so the formats an OpenAPI shape names are defined once: JSON Schema 2020-12,
  * the `ajv-formats` formats (`date`, `date-time`, `email`, `uuid`, …), and
- * Dream's own `decimal` and `bigint` formats, which check a string's digits.
+ * Dream's own formats: `decimal` and `bigint`, which check a string's digits,
+ * and `clock-time` and `clock-time-tz`, which check a time of day the way
+ * `ClockTime` and `ClockTimeTz` read and render it.
+ *
+ * `clock-time` accepts `HH:mm`, `HH:mm:ss` and `HH:mm:ss` with one to six
+ * fraction digits (hours 00–23, so no `24:00` and no leap second), and no
+ * offset, which `ClockTime` would drop. `clock-time-tz` accepts the same,
+ * followed optionally by `Z` or a `±HH:MM` offset within Postgres's ±15:59;
+ * without one, `ClockTimeTz` reads the time as UTC. Both accept what
+ * `toISO()` and `toJSON()` render (for `clock-time-tz`, at an offset in that
+ * range); neither accepts the compact `143045` style, and neither changes the
+ * `ajv-formats` `time` format.
  *
  * Those are the only formats Dream's declared-shape checker knows. A format an
  * app adds through Psychic's `ajvOptions.init` (on an OpenAPI document or an
@@ -68,11 +79,24 @@ export default function createOpenapiAjv(options: OpenapiAjvOptions = {}): Opena
     validate: data => BIGINT_REGEX.test(data),
   })
 
+  ajv.addFormat('clock-time', {
+    type: 'string',
+    validate: data => CLOCK_TIME_REGEX.test(data),
+  })
+
+  ajv.addFormat('clock-time-tz', {
+    type: 'string',
+    validate: data => CLOCK_TIME_TZ_REGEX.test(data),
+  })
+
   return ajv
 }
 
-// Both run on strings a client submits, so each must match in linear time:
+// Each runs on strings a client submits, so each must match in linear time:
 // no digit may be matchable by two adjacent quantifiers (as in `\d+\.?\d*`,
 // which backtracks quadratically on a long run of digits that does not match)
 const DECIMAL_REGEX = /^-?(\d+(\.\d*)?|\.\d+)$/
 const BIGINT_REGEX = /^-?\d+(\.0*)?$/
+const CLOCK_TIME_REGEX = /^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,6})?)?$/
+const CLOCK_TIME_TZ_REGEX =
+  /^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,6})?)?(?:Z|[+-](?:0\d|1[0-5]):[0-5]\d)?$/
