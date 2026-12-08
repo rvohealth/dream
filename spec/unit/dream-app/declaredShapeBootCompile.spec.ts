@@ -384,6 +384,17 @@ describe('DreamApp#init compiles every declared shape', () => {
         public jsonbData: DreamColumn<UndefinedJsonShapeModel, 'jsonbData'>
       }
 
+      const encryptedDeco = new Decorators<typeof FalseEncryptedShapeModel>()
+
+      class FalseEncryptedShapeModel extends ApplicationModel {
+        public override get table() {
+          return 'users' as const
+        }
+
+        @encryptedDeco.Encrypted({ openapi: false as any })
+        public secret: unknown
+      }
+
       await expect(bootWith([NullVirtualShapeModel])).rejects.toThrow(ModelDeclaredShapeIsNotAShape)
       await expect(bootWith([NullVirtualShapeModel], { bypassDreamIntegrityChecks: true })).rejects.toThrow(
         /@deco\.Virtual on NullVirtualShapeModel#value is not a shape: it is null\./
@@ -391,6 +402,12 @@ describe('DreamApp#init compiles every declared shape', () => {
       await expect(bootWith([UndefinedJsonShapeModel])).rejects.toThrow(ModelDeclaredShapeIsNotAShape)
       await expect(bootWith([UndefinedJsonShapeModel], { bypassDreamIntegrityChecks: true })).rejects.toThrow(
         /@deco\.JSON on UndefinedJsonShapeModel#jsonbData is not a shape: it is undefined\./
+      )
+      await expect(bootWith([FalseEncryptedShapeModel])).rejects.toThrow(ModelDeclaredShapeIsNotAShape)
+      await expect(
+        bootWith([FalseEncryptedShapeModel], { bypassDreamIntegrityChecks: true })
+      ).rejects.toThrow(
+        /@deco\.Encrypted on FalseEncryptedShapeModel#secret is not a shape: it is the boolean false\./
       )
     })
   })
