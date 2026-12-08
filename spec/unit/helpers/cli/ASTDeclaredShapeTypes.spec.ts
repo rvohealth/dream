@@ -124,6 +124,36 @@ describe('ASTDeclaredShapeTypes', () => {
         }
       })
     })
+
+    context('a time or timetz string', () => {
+      it('reads as a string', () => {
+        expect(printed(expandOpenapiShorthand('time'))).toEqual('string')
+        expect(printed(expandOpenapiShorthand('timetz'))).toEqual('string')
+      })
+
+      it('also takes a ClockTime (time) or a ClockTimeTz (timetz) when written', () => {
+        expect(printed(expandOpenapiShorthand('time'), 'write')).toEqual('string | ClockTime')
+        expect(printed(expandOpenapiShorthand(['timetz', 'null']), 'write')).toEqual(
+          'string | ClockTimeTz | null'
+        )
+        expect(printed(expandOpenapiShorthand('time[]'), 'write')).toEqual('(string | ClockTime)[]')
+      })
+    })
+
+    it('types a datetime string as a date-time string', () => {
+      for (const mode of ['read', 'write'] as const) {
+        expect(printed(expandOpenapiShorthand('datetime'), mode)).toEqual(
+          printed(expandOpenapiShorthand('date-time'), mode)
+        )
+      }
+    })
+
+    it('types a bigint or uuid string as a string, read and written', () => {
+      for (const shorthand of ['bigint', 'uuid'] as const) {
+        expect(printed(expandOpenapiShorthand(shorthand))).toEqual('string')
+        expect(printed(expandOpenapiShorthand(shorthand), 'write')).toEqual('string')
+      }
+    })
   })
 
   describe('jsonColumnTypes', () => {

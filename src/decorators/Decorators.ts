@@ -291,8 +291,9 @@ export default class Decorators<TD extends typeof Dream, T extends Dream = Insta
    * unknown }`, or that `| null` when the backing column allows null; see
    * `@deco.JSON` for how a shape is typed), and
    * `new`, `create`, `update` and, in Psychic, `paramsFor` take a value of the
-   * shape, where a `date` string also takes a `CalendarDate` and a
-   * `date-time` string a `DateTime`. When STI children declare one property
+   * shape, where a `date` string also takes a `CalendarDate`, a `date-time`
+   * (or `datetime`) string a `DateTime`, a `time` string a `ClockTime` and a
+   * `timetz` string a `ClockTimeTz`. When STI children declare one property
    * with different shapes, its type is the union of theirs. Re-run sync after
    * adding `@deco.Encrypted` or changing its shape.
    *
@@ -353,10 +354,11 @@ export default class Decorators<TD extends typeof Dream, T extends Dream = Insta
    * an element that is an array is refused too, at any depth: such an array
    * is sent to the database as a further dimension of the column's array.
    * Declare an object, array, number, integer or boolean shape, or wrap the
-   * string in an object. A shape whose own type is
-   * a string (`'string'`, `'date'`, `'date-time'`, `{ type: 'string' }`) is a
-   * compile error, and every shape that admits a string is an error when the
-   * app boots.
+   * string in an object. A shape whose own type is a string (`'string'`,
+   * `{ type: 'string' }`, or a shorthand that expands to one: `'date'`,
+   * `'date-time'`, `'datetime'`, `'time'`, `'timetz'`, `'bigint'`, `'uuid'`)
+   * is a compile error, and every shape that admits a string is an error when
+   * the app boots.
    *
    * Only a json/jsonb column may be decorated: decorating any other property is
    * a compile error, and, should one get past the types, an error when the
@@ -403,10 +405,12 @@ export default class Decorators<TD extends typeof Dream, T extends Dream = Insta
    * are optional unless `required` lists them, and an object takes keys it
    * does not declare unless it declares `additionalProperties: false`; an
    * `enum` is a union of its values; `anyOf` and `oneOf` are unions and
-   * `allOf` an intersection; a nullable column adds `| null`. A `date` or
-   * `date-time` string reads back as a string (the value is stored as JSON),
-   * and a write also takes a `CalendarDate` for a `date` and a `DateTime` for
-   * a `date-time`; a json[] or jsonb[] column keeps an assigned value as that
+   * `allOf` an intersection; a nullable column adds `| null`. A `date`,
+   * `date-time` (or `datetime`), `time` or `timetz` string reads back as a
+   * string (the value is stored as JSON), and a write also takes a
+   * `CalendarDate` for a `date`, a `DateTime` for a `date-time`, a
+   * `ClockTime` for a `time` and a `ClockTimeTz` for a `timetz`; a json[] or
+   * jsonb[] column keeps an assigned value as that
    * JSON, as a json/jsonb column keeps JSON text, so the string reads back
    * before a save as well as after one. The readers that bypass the getter
    * (`getAttribute`, `getAttributes`, `changedAttributes`, `changes`,

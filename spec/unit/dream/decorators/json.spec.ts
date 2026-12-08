@@ -5,6 +5,7 @@ import JSONDecoratorRequiresJsonColumn from '../../../../src/errors/JSONDecorato
 import JSONDecoratorShapeAdmitsString from '../../../../src/errors/JSONDecoratorShapeAdmitsString.js'
 import JSONDecoratorShapeAllowsNull from '../../../../src/errors/JSONDecoratorShapeAllowsNull.js'
 import ModelDeclaredShapeContainsReference from '../../../../src/errors/ModelDeclaredShapeContainsReference.js'
+import { JSONColumnShape } from '../../../../src/decorators/field/JSON.js'
 import { DreamColumn } from '../../../../src/types/dream.js'
 import ApplicationModel from '../../../../test-app/app/models/ApplicationModel.js'
 import Composition from '../../../../test-app/app/models/Composition.js'
@@ -364,6 +365,49 @@ describe('@deco.JSON', () => {
       }
 
       await expect(bootWith(DateTimeShapeModel)).rejects.toThrow(JSONDecoratorShapeAdmitsString)
+    })
+
+    it('is a compile error, and throws when the app boots, for each shorthand that names a string format', async () => {
+      // @ts-expect-error a @deco.JSON shape may not admit a string
+      const bigintShape: JSONColumnShape = 'bigint'
+      // @ts-expect-error a @deco.JSON shape may not admit a string
+      const uuidShape: JSONColumnShape = 'uuid'
+      // @ts-expect-error a @deco.JSON shape may not admit a string
+      const datetimeShape: JSONColumnShape = 'datetime'
+      // @ts-expect-error a @deco.JSON shape may not admit a string
+      const timeShape: JSONColumnShape = { type: 'time' }
+      // @ts-expect-error a @deco.JSON shape may not admit a string
+      const timetzShape: JSONColumnShape = { type: 'timetz' }
+
+      for (const shape of [bigintShape, uuidShape, datetimeShape, timeShape, timetzShape]) {
+        const deco = new Decorators<typeof FormattedStringShapeModel>()
+
+        class FormattedStringShapeModel extends ApplicationModel {
+          public override get table() {
+            return 'model_for_openapi_type_specs' as const
+          }
+
+          @deco.JSON(shape)
+          public jsonbData: DreamColumn<FormattedStringShapeModel, 'jsonbData'>
+        }
+
+        await expect(bootWith(FormattedStringShapeModel)).rejects.toThrow(JSONDecoratorShapeAdmitsString)
+      }
+    })
+
+    it('accepts an array of a shorthand that names a string format on a json/jsonb column', async () => {
+      const deco = new Decorators<typeof FormattedStringArrayModel>()
+
+      class FormattedStringArrayModel extends ApplicationModel {
+        public override get table() {
+          return 'model_for_openapi_type_specs' as const
+        }
+
+        @deco.JSON('uuid[]')
+        public jsonbData: DreamColumn<FormattedStringArrayModel, 'jsonbData'>
+      }
+
+      await expect(bootWith(FormattedStringArrayModel)).resolves.toBeInstanceOf(DreamApp)
     })
 
     it('throws when the app boots on an anyOf with a string branch', async () => {

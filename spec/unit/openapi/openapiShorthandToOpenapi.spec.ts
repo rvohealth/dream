@@ -122,6 +122,35 @@ describe('openapiShorthandToOpenapi', () => {
     })
   })
 
+  context('a shorthand for a formatted string', () => {
+    it.each([
+      ['bigint', 'bigint'],
+      ['uuid', 'uuid'],
+      ['datetime', 'date-time'],
+      ['time', 'clock-time'],
+      ['timetz', 'clock-time-tz'],
+    ] as const)(
+      '%s becomes a string of format %s, an array of them with [], and nullable with null',
+      (shorthand, format) => {
+        expect(openapiShorthandToOpenapi(shorthand)).toEqual({ type: 'string', format })
+        expect(openapiShorthandToOpenapi(`${shorthand}[]`)).toEqual({
+          type: 'array',
+          items: { type: 'string', format },
+        })
+        expect(openapiShorthandToOpenapi([shorthand, 'null'])).toEqual({ type: ['string', 'null'], format })
+        expect(openapiShorthandToOpenapi(['null', `${shorthand}[]`])).toEqual({
+          type: ['array', 'null'],
+          items: { type: 'string', format },
+        })
+      }
+    )
+
+    it('expands datetime exactly as date-time', () => {
+      expect(openapiShorthandToOpenapi('datetime')).toEqual(openapiShorthandToOpenapi('date-time'))
+      expect(openapiShorthandToOpenapi('datetime[]')).toEqual(openapiShorthandToOpenapi('date-time[]'))
+    })
+  })
+
   context('a nullable shorthand', () => {
     it('includes null in the type, whichever side null is on', () => {
       expect(openapiShorthandToOpenapi(['integer', 'null'])).toEqual({ type: ['integer', 'null'] })

@@ -25,9 +25,11 @@ Dream stores a string given for a json/jsonb value as already-encoded JSON text,
 so a string value cannot be saved and read back as that string.${insideArrayElements}
 
 Declare an object, array, number, integer or boolean shape instead (no
-\`type: 'string'\`, \`'date'\` or \`'date-time'\`, no \`anyOf\` or \`oneOf\`
-branch that admits a string, and no shape with neither a \`type\` nor an
-\`anyOf\`, \`oneOf\` or \`allOf\`), or wrap the string in an object, e.g.
+\`type: 'string'\` and no shorthand that expands to a string, such as \`'date'\`,
+\`'date-time'\`, \`'datetime'\`, \`'time'\`, \`'timetz'\`, \`'bigint'\` or
+\`'uuid'\`, no \`anyOf\` or \`oneOf\` branch that admits a string, and no
+shape with neither a \`type\` nor an \`anyOf\`, \`oneOf\` or \`allOf\`), or
+wrap the string in an object, e.g.
 \`{ type: 'object', properties: { value: 'string' } }\`.`
   }
 }

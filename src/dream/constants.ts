@@ -26,13 +26,23 @@ export const openapiPrimitiveTypes = [
 
 export const openapiShorthandPrimitiveTypes = [
   ...openapiPrimitiveTypes,
+  'bigint',
+  'bigint[]',
   'boolean[]',
   'date-time[]',
   'date[]',
+  'datetime',
+  'datetime[]',
   'decimal',
   'decimal[]',
   'integer[]',
   'json',
   'number[]',
   'string[]',
+  'time',
+  'time[]',
+  'timetz',
+  'timetz[]',
+  'uuid',
+  'uuid[]',
 ] as const

@@ -223,7 +223,15 @@ function schemaAllowsNull(schema: unknown): boolean {
 
 // the shorthand types that expand to `type: 'string'` ('decimal' expands to a
 // number and 'json' to an object), which the types refuse for `@deco.JSON`
-type StringShorthandType = 'string' | 'date' | 'date-time'
+type StringShorthandType =
+  | 'string'
+  | 'date'
+  | 'date-time'
+  | 'datetime'
+  | 'time'
+  | 'timetz'
+  | 'bigint'
+  | 'uuid'
 type NonStringShorthandBaseType = Exclude<OpenapiShorthandPrimitiveBaseTypes, StringShorthandType>
 type NonStringShorthandType =
   | NonStringShorthandBaseType
@@ -232,8 +240,9 @@ type NonStringShorthandType =
 
 /**
  * The shape `@deco.JSON` accepts: any shape without a reference, except one
- * whose own type is a string (`'string'`, `'date'`, `'date-time'`, or
- * `{ type: 'string' }`), which `validateJsonColumnShapes` refuses at boot. A
+ * whose own type is a string (`'string'`, a shorthand that expands to one,
+ * such as `'date'` or `'uuid'`, or `{ type: 'string' }`), which
+ * `validateJsonColumnShapes` refuses at boot. A
  * string reached through a composition (an `anyOf` or `oneOf` branch) is not a
  * compile error, only refused at boot. `Exclude` takes out every member whose
  * `type` is a primitive (string, integer, number, null and the generic

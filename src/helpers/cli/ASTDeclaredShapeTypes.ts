@@ -14,11 +14,12 @@ const f = ts.factory
  *
  * The TypeScript types a declared shape gives a property: `read`, the type of
  * the value Dream hands back, and `write`, the type of the value it takes.
- * They differ only where the shape has a `date` or `date-time` string: the
- * value is stored as JSON, so it reads back as a string, while a write may
- * also give a `CalendarDate` (for `date`) or a `DateTime` (for `date-time`),
- * which JSON encoding turns into that string. `same` is true when the two
- * are the same type.
+ * They differ only where the shape has a `date`, `date-time`, `clock-time`
+ * or `clock-time-tz` string: the value is stored as JSON, so it reads back as
+ * a string, while a write may also give a `CalendarDate` (for `date`), a
+ * `DateTime` (for `date-time`), a `ClockTime` (for `clock-time`) or a
+ * `ClockTimeTz` (for `clock-time-tz`), which JSON encoding turns into that
+ * string. `same` is true when the two are the same type.
  */
 export interface DeclaredShapeTypes {
   read: ts.TypeNode
@@ -104,8 +105,9 @@ export function encryptedAttributeTypes(
  *
  * - `type` gives `string`, `number` (for `integer` and `number`), `boolean`,
  *   `null`, an array of the `items` type, or an object; a list of types gives
- *   their union. A `date` string, written, also takes a `CalendarDate`, and a
- *   `date-time` string a `DateTime`.
+ *   their union. A `date` string, written, also takes a `CalendarDate`, a
+ *   `date-time` string a `DateTime`, a `clock-time` string a `ClockTime` and
+ *   a `clock-time-tz` string a `ClockTimeTz`.
  * - `enum` and `const` give a union of their literal values.
  * - An object's `properties` are optional unless `required` lists them. It
  *   takes other keys too (an index signature of `unknown`), unless
@@ -298,7 +300,8 @@ class OpenapiSchemaTypeNodeBuilder {
   }
 
   /**
-   * The classes a written `date` or `date-time` string may also be given as.
+   * The classes a written `date`, `date-time`, `clock-time` or `clock-time-tz`
+   * string may also be given as.
    */
   private formatTypes(schema: Record<string, unknown>): ts.TypeNode[] {
     if (this.mode === 'read') return []
@@ -308,6 +311,10 @@ class OpenapiSchemaTypeNodeBuilder {
         return [f.createTypeReferenceNode('CalendarDate')]
       case 'date-time':
         return [f.createTypeReferenceNode('DateTime')]
+      case 'clock-time':
+        return [f.createTypeReferenceNode('ClockTime')]
+      case 'clock-time-tz':
+        return [f.createTypeReferenceNode('ClockTimeTz')]
       default:
         return []
     }
