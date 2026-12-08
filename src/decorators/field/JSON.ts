@@ -3,6 +3,9 @@ import JSONDecoratorRequiresJsonColumn from '../../errors/JSONDecoratorRequiresJ
 import JSONDecoratorShapeAdmitsString from '../../errors/JSONDecoratorShapeAdmitsString.js'
 import JSONDecoratorShapeAllowsNull from '../../errors/JSONDecoratorShapeAllowsNull.js'
 import ModelDeclaredShapeContainsReference from '../../errors/ModelDeclaredShapeContainsReference.js'
+import ModelDeclaredShapeIsNotAShape, {
+  isDeclarableShape,
+} from '../../errors/ModelDeclaredShapeIsNotAShape.js'
 import ModelDeclaredShapeNamesUnrecognizedType from '../../errors/ModelDeclaredShapeNamesUnrecognizedType.js'
 import expandOpenapiShorthand from '../../openapi/expandOpenapiShorthand.js'
 import {
@@ -38,8 +41,9 @@ export const JSON_DECLARATION_METADATA_KEY = Symbol('dream:jsonDeclarationNames'
  * keep applying the column's nullability and array-ness), registers the
  * `declaredShape` validation that checks the column's value against it on
  * every save, and refuses, when
- * models are initialized at boot, a shape that contains a reference or names
- * a type Dream does not recognize (one that got past the types). It also marks the declaration on the class's decorator
+ * models are initialized at boot, a value that is not a shape, a shape that
+ * contains a reference, or a shape that names a type Dream does not recognize
+ * (each one that got past the types). It also marks the declaration on the class's decorator
  * metadata, so `STI()` refuses it on an STI child when the child class is
  * defined.
  *
@@ -58,6 +62,9 @@ export default function JSONDecorator(shape: JSONColumnShape): any {
     context.addInitializer(function (this: Dream) {
       const dreamClass: typeof Dream = this.constructor as typeof Dream
       if (!dreamClass['globallyInitializingDecorators']) return
+
+      if (!isDeclarableShape(shape))
+        throw new ModelDeclaredShapeIsNotAShape(dreamClass, '@deco.JSON', key, shape)
 
       const reference = findOpenapiShapeReference(shape)
       if (reference)

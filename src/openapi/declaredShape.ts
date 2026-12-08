@@ -201,9 +201,7 @@ function declaredShapeProperties(dreamClass: typeof Dream): string[] {
 
   return [
     ...jsonColumnShapes.map(statement => statement.column),
-    ...virtualAttributes
-      .filter(statement => statement.type !== undefined)
-      .map(statement => statement.property),
+    ...virtualAttributes.map(statement => statement.property),
   ]
 }
 

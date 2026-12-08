@@ -4,6 +4,9 @@ import defaultEncryptedColumnName from '../../encrypt/defaultEncryptedColumnName
 import InternalEncrypt from '../../encrypt/InternalEncrypt.js'
 import DoNotSetEncryptedFieldsDirectly from '../../errors/DoNotSetEncryptedFieldsDirectly.js'
 import ModelDeclaredShapeContainsReference from '../../errors/ModelDeclaredShapeContainsReference.js'
+import ModelDeclaredShapeIsNotAShape, {
+  isDeclarableShape,
+} from '../../errors/ModelDeclaredShapeIsNotAShape.js'
 import ModelDeclaredShapeNamesUnrecognizedType from '../../errors/ModelDeclaredShapeNamesUnrecognizedType.js'
 import columnAllowsNull from '../../helpers/db/columnAllowsNull.js'
 import { DecoratorContext } from '../DecoratorContextType.js'
@@ -40,6 +43,10 @@ export default function Encrypted(columnOrOptions?: string | EncryptedOptions): 
         delete (this as any)[key]
         return
       }
+
+      // an omitted `openapi` declares the inferred string registered below
+      if (openapi !== undefined && !isDeclarableShape(openapi))
+        throw new ModelDeclaredShapeIsNotAShape(dreamClass, '@deco.Encrypted', key, openapi)
 
       const reference = findOpenapiShapeReference(openapi)
       if (reference)

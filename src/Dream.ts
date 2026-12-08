@@ -943,9 +943,13 @@ export default class Dream {
   private static defaultParamSafeColumns<T extends typeof Dream, I extends InstanceType<T>>(
     this: T
   ): DreamParamSafeColumnNames<I>[] {
-    // `columns()` is table scoped, so it offers this class every column of the shared
-    // STI table, including those an STI child marks unsafe. A column unsafe for a child
-    // is unsafe here, because a query rooted at this class reaches that child's rows.
+    // An @deco.Encrypted property shadows a real backing column. `columns()` is table
+    // scoped, so without this, a class above the STI child that declares the property
+    // would offer that ciphertext column as param-safe, and a request could write
+    // unencrypted text into it. Only these framework-managed backing columns are
+    // collected from STI descendants. App-declared caps (`paramUnsafeColumns`,
+    // `paramSafeColumns`) belong to the class that declares them: an STI ancestor is
+    // not its children, so extract params for the child to apply the child's caps.
     const explicitUnsafeParamColumns = new Set(
       this.selfAndStiDescendants().flatMap(dreamClass => [...dreamClass.explicitUnsafeParamColumns])
     )

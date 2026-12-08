@@ -3,6 +3,7 @@ import Decorators from '../../../src/decorators/Decorators.js'
 import DreamApp, { DreamAppInitOptions } from '../../../src/dream-app/index.js'
 import Dream from '../../../src/Dream.js'
 import ModelDeclaredShapeDoesNotCompile from '../../../src/errors/ModelDeclaredShapeDoesNotCompile.js'
+import ModelDeclaredShapeIsNotAShape from '../../../src/errors/ModelDeclaredShapeIsNotAShape.js'
 import ModelDeclaredShapeNamesUnrecognizedType from '../../../src/errors/ModelDeclaredShapeNamesUnrecognizedType.js'
 import UnrecognizedOpenapiShape from '../../../src/errors/openapi/UnrecognizedOpenapiShape.js'
 import { openapiShorthandPrimitiveTypes } from '../../../src/dream/constants.js'
@@ -356,6 +357,58 @@ describe('DreamApp#init compiles every declared shape', () => {
 
       expect(() => processDynamicallyDefinedModels(ThreeTypeModel)).not.toThrow()
       await expect(bootWith([ThreeTypeModel])).rejects.toThrow(UnrecognizedOpenapiShape)
+    })
+  })
+
+  context('a value that is not a shape', () => {
+    it('is refused when the models load, before the compile, under bypassDreamIntegrityChecks too', async () => {
+      const virtualDeco = new Decorators<typeof NullVirtualShapeModel>()
+
+      class NullVirtualShapeModel extends ApplicationModel {
+        public override get table() {
+          return 'model_for_openapi_type_specs' as const
+        }
+
+        @virtualDeco.Virtual(null as any)
+        public value: unknown
+      }
+
+      const jsonDeco = new Decorators<typeof UndefinedJsonShapeModel>()
+
+      class UndefinedJsonShapeModel extends ApplicationModel {
+        public override get table() {
+          return 'model_for_openapi_type_specs' as const
+        }
+
+        @jsonDeco.JSON(undefined as any)
+        public jsonbData: DreamColumn<UndefinedJsonShapeModel, 'jsonbData'>
+      }
+
+      const encryptedDeco = new Decorators<typeof FalseEncryptedShapeModel>()
+
+      class FalseEncryptedShapeModel extends ApplicationModel {
+        public override get table() {
+          return 'users' as const
+        }
+
+        @encryptedDeco.Encrypted({ openapi: false as any })
+        public secret: unknown
+      }
+
+      await expect(bootWith([NullVirtualShapeModel])).rejects.toThrow(ModelDeclaredShapeIsNotAShape)
+      await expect(bootWith([NullVirtualShapeModel], { bypassDreamIntegrityChecks: true })).rejects.toThrow(
+        /@deco\.Virtual on NullVirtualShapeModel#value is not a shape: it is null\./
+      )
+      await expect(bootWith([UndefinedJsonShapeModel])).rejects.toThrow(ModelDeclaredShapeIsNotAShape)
+      await expect(bootWith([UndefinedJsonShapeModel], { bypassDreamIntegrityChecks: true })).rejects.toThrow(
+        /@deco\.JSON on UndefinedJsonShapeModel#jsonbData is not a shape: it is undefined\./
+      )
+      await expect(bootWith([FalseEncryptedShapeModel])).rejects.toThrow(ModelDeclaredShapeIsNotAShape)
+      await expect(
+        bootWith([FalseEncryptedShapeModel], { bypassDreamIntegrityChecks: true })
+      ).rejects.toThrow(
+        /@deco\.Encrypted on FalseEncryptedShapeModel#secret is not a shape: it is the boolean false\./
+      )
     })
   })
 

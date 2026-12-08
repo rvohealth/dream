@@ -3,6 +3,7 @@ import Decorators from '../../../../src/decorators/Decorators.js'
 import DreamApp, { EncryptionLegacyKeyUsedEvent } from '../../../../src/dream-app/index.js'
 import Encrypt from '../../../../src/encrypt/index.js'
 import ModelDeclaredShapeContainsReference from '../../../../src/errors/ModelDeclaredShapeContainsReference.js'
+import ModelDeclaredShapeIsNotAShape from '../../../../src/errors/ModelDeclaredShapeIsNotAShape.js'
 import ModelDeclaredShapeNamesUnrecognizedType from '../../../../src/errors/ModelDeclaredShapeNamesUnrecognizedType.js'
 import { declaredShapeSchema, validateDeclaredShape } from '../../../../src/openapi/declaredShape.js'
 import { DreamColumn } from '../../../../src/types/dream.js'
@@ -742,6 +743,103 @@ describe('@Encrypted', () => {
       expect(() => processDynamicallyDefinedModels(AllOfTypoModel)).toThrow(
         /'timez' at `allOf\[1\]`[\s\S]*Did you mean 'time'\?/
       )
+    })
+  })
+
+  context('with an `openapi` option that is not a shape', () => {
+    it('is a compile error, and throws when the models load, for null, saying to declare a shape or omit `openapi`', () => {
+      const deco = new Decorators<typeof NullOpenapiModel>()
+
+      class NullOpenapiModel extends ApplicationModel {
+        public override get table() {
+          return 'users' as const
+        }
+
+        // @ts-expect-error a @deco.Encrypted `openapi` may not be null
+        @deco.Encrypted({ openapi: null })
+        public secret: string | null
+      }
+
+      expect(() => processDynamicallyDefinedModels(NullOpenapiModel)).toThrow(ModelDeclaredShapeIsNotAShape)
+      expect(() => processDynamicallyDefinedModels(NullOpenapiModel)).toThrow(
+        /The `openapi` option passed to @deco\.Encrypted on NullOpenapiModel#secret is not a shape: it is null\.[\s\S]*Declare a shape in the `openapi` option of @deco\.Encrypted on NullOpenapiModel#secret,\nsuch as `\{ openapi: 'string' \}`, or omit `openapi` to declare a string\./
+      )
+    })
+
+    it('throws when the models load for a number or a boolean passed with a cast', () => {
+      const numberDeco = new Decorators<typeof NumberOpenapiModel>()
+
+      class NumberOpenapiModel extends ApplicationModel {
+        public override get table() {
+          return 'users' as const
+        }
+
+        @numberDeco.Encrypted({ openapi: 0 as any })
+        public secret: unknown
+      }
+
+      const booleanDeco = new Decorators<typeof BooleanOpenapiModel>()
+
+      class BooleanOpenapiModel extends ApplicationModel {
+        public override get table() {
+          return 'users' as const
+        }
+
+        @booleanDeco.Encrypted({ openapi: true as any })
+        public secret: unknown
+      }
+
+      expect(() => processDynamicallyDefinedModels(NumberOpenapiModel)).toThrow(
+        /@deco\.Encrypted on NumberOpenapiModel#secret is not a shape: it is the number 0\./
+      )
+      expect(() => processDynamicallyDefinedModels(BooleanOpenapiModel)).toThrow(
+        /@deco\.Encrypted on BooleanOpenapiModel#secret is not a shape: it is the boolean true\./
+      )
+    })
+
+    it('registers the inferred string when `openapi` is omitted, empty or undefined', () => {
+      const deco = new Decorators<typeof InferredStringModel>()
+
+      class InferredStringModel extends ApplicationModel {
+        public override get table() {
+          return 'users' as const
+        }
+
+        // each on a nullable backing column
+        @deco.Encrypted()
+        public secret: string | null
+
+        @deco.Encrypted({ column: 'myOtherEncryptedSecret', openapi: undefined as any })
+        public otherSecret: string | null
+      }
+
+      const emptyOptionsDeco = new Decorators<typeof EmptyOptionsModel>()
+
+      class EmptyOptionsModel extends ApplicationModel {
+        public override get table() {
+          return 'users' as const
+        }
+
+        @emptyOptionsDeco.Encrypted({})
+        public secret: string | null
+      }
+
+      processDynamicallyDefinedModels(InferredStringModel, EmptyOptionsModel)
+
+      expect(InferredStringModel['virtualAttributes']).toEqual([
+        { property: 'secret', type: ['string', 'null'] },
+        { property: 'otherSecret', type: ['string', 'null'] },
+      ])
+      expect(InferredStringModel['encryptedAttributes']).toEqual([
+        { property: 'secret', encryptedColumnName: 'encryptedSecret', shapeDeclared: false },
+        { property: 'otherSecret', encryptedColumnName: 'myOtherEncryptedSecret', shapeDeclared: false },
+      ])
+      expect(EmptyOptionsModel['virtualAttributes']).toEqual([
+        { property: 'secret', type: ['string', 'null'] },
+      ])
+      expect(EmptyOptionsModel['encryptedAttributes']).toEqual([
+        { property: 'secret', encryptedColumnName: 'encryptedSecret', shapeDeclared: false },
+      ])
     })
   })
 })
