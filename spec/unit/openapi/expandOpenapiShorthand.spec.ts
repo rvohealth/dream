@@ -1,4 +1,5 @@
 import DreamApp from '../../../src/dream-app/index.js'
+import UnrecognizedOpenapiShorthand from '../../../src/errors/openapi/UnrecognizedOpenapiShorthand.js'
 import createOpenapiAjv from '../../../src/openapi/createOpenapiAjv.js'
 import expandOpenapiShorthand, {
   ExpandOpenapiShorthandOptions,
@@ -87,6 +88,44 @@ describe('expandOpenapiShorthand', () => {
     expect(subject({ type: 'banana', description: 'hi' } as any)).toEqual({
       type: 'banana',
       description: 'hi',
+    })
+  })
+
+  context('a string that is not a Dream shorthand', () => {
+    it('throws, naming the string and where the shorthands are listed', () => {
+      expect(() => subject('bigintt' as any)).toThrow(UnrecognizedOpenapiShorthand)
+      expect(() => subject('jsonb' as any)).toThrow(
+        /Unrecognized OpenAPI shorthand: "jsonb"[\s\S]*openapiShorthandPrimitiveTypes[\s\S]*@rvoh\/dream\/openapi/
+      )
+    })
+
+    it('throws wherever it is nested: in properties, items, additionalProperties and each combinator', () => {
+      const shapes = [
+        { type: 'object', properties: { id: 'uuuid' } },
+        { type: 'array', items: 'intger' },
+        { type: 'object', additionalProperties: 'nmber' },
+        { anyOf: ['string', 'strng'] },
+        { oneOf: [{ type: 'object', properties: { at: 'datetme' } }] },
+        { allOf: [{ type: 'array', items: { type: 'object', properties: { n: 'numbr' } } }] },
+      ]
+
+      for (const shape of shapes) expect(() => subject(shape as any)).toThrow(UnrecognizedOpenapiShorthand)
+    })
+
+    it('throws for a bare `object` or `array`, which only an object shape’s `type` may name, saying what to declare instead', () => {
+      expect(() => subject('object' as any)).toThrow(
+        /Unrecognized OpenAPI shorthand: "object"[\s\S]*`\{ type: 'object' \}`/
+      )
+      expect(() => subject({ type: 'object', properties: { settings: 'object' } } as any)).toThrow(
+        UnrecognizedOpenapiShorthand
+      )
+      expect(() => subject('array' as any)).toThrow(
+        /Unrecognized OpenAPI shorthand: "array"[\s\S]*`\{ type: 'array', items: <shape> \}`/
+      )
+    })
+
+    it('still expands an array without items, whose items are undefined, to an array of objects', () => {
+      expect(subject({ type: 'array' } as any)).toEqual({ type: 'array', items: { type: 'object' } })
     })
   })
 
