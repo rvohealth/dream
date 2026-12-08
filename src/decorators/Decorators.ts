@@ -401,6 +401,10 @@ export default class Decorators<TD extends typeof Dream, T extends Dream = Insta
    * `'interger'`, is a compile error, and, should one get past the types, an
    * error when the models load at boot that names the closest shorthand.
    *
+   * The shape is required: a missing shape, or a value that is not one
+   * (`null`, a number or a boolean), is a compile error, and, should one get
+   * past the types, an error when the models load at boot.
+   *
    * On an STI model, declare `@deco.JSON` on the STI base: the column belongs
    * to the table the base and its children share, so it has one shape, which
    * the base and every child use. Declaring `@deco.JSON` on an STI child throws
@@ -767,6 +771,10 @@ export default class Decorators<TD extends typeof Dream, T extends Dream = Insta
    * `'object'` or `'array'`. Any other name, such as a misspelled
    * `'interger'`, is a compile error, and, should one get past the types, an
    * error when the models load at boot that names the closest shorthand.
+   *
+   * The shape is required: a missing shape, or a value that is not one
+   * (`null`, a number or a boolean), is a compile error, and, should one get
+   * past the types, an error when the models load at boot.
    *
    * @param openapi - Required. The OpenAPI shape that defines both the serializer OpenAPI shape and request body OpenAPI shape (in Psychic)
    * @returns A Virtual decorator

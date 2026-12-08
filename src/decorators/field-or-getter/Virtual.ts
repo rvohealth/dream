@@ -1,5 +1,8 @@
 import Dream from '../../Dream.js'
 import ModelDeclaredShapeContainsReference from '../../errors/ModelDeclaredShapeContainsReference.js'
+import ModelDeclaredShapeIsNotAShape, {
+  isDeclarableShape,
+} from '../../errors/ModelDeclaredShapeIsNotAShape.js'
 import ModelDeclaredShapeNamesUnrecognizedType from '../../errors/ModelDeclaredShapeNamesUnrecognizedType.js'
 import { OpenapiSchemaBodyShorthandWithoutRefs, OpenapiShorthandPrimitiveTypes } from '../../types/openapi.js'
 import { DecoratorContext } from '../DecoratorContextType.js'
@@ -14,6 +17,8 @@ export default function Virtual(type: VirtualAttributeShape): any {
     context.addInitializer(function (this: Dream) {
       const t: typeof Dream = this.constructor as typeof Dream
       if (!t['globallyInitializingDecorators']) return
+
+      if (!isDeclarableShape(type)) throw new ModelDeclaredShapeIsNotAShape(t, '@deco.Virtual', key, type)
 
       const reference = findOpenapiShapeReference(type)
       if (reference)
@@ -53,5 +58,5 @@ export type VirtualAttributeShape = OpenapiShorthandPrimitiveTypes | OpenapiSche
 
 export interface VirtualAttributeStatement {
   property: string
-  type: VirtualAttributeShape | undefined
+  type: VirtualAttributeShape
 }

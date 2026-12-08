@@ -1,6 +1,7 @@
 import STI from '../../../../src/decorators/class/STI.js'
 import Decorators from '../../../../src/decorators/Decorators.js'
 import ModelDeclaredShapeContainsReference from '../../../../src/errors/ModelDeclaredShapeContainsReference.js'
+import ModelDeclaredShapeIsNotAShape from '../../../../src/errors/ModelDeclaredShapeIsNotAShape.js'
 import ModelDeclaredShapeNamesUnrecognizedType from '../../../../src/errors/ModelDeclaredShapeNamesUnrecognizedType.js'
 import { DreamColumn } from '../../../../src/types/dream.js'
 import ApplicationModel from '../../../../test-app/app/models/ApplicationModel.js'
@@ -351,6 +352,94 @@ describe('@deco.Virtual', () => {
       expect(message).not.toContain('Did you mean')
       expect(message).toContain(
         "Declare one of the names above, or a full OpenAPI shape, in place of\n'xyzzy' in @deco.Virtual on FarTypoModel#value."
+      )
+    })
+  })
+
+  context('with a value that is not a shape', () => {
+    it('is a compile error, and throws when the models load, for no shape at all, saying to declare one', () => {
+      const deco = new Decorators<typeof NoShapeModel>()
+
+      class NoShapeModel extends ApplicationModel {
+        public override get table() {
+          return 'users' as const
+        }
+
+        // @ts-expect-error @deco.Virtual requires a shape
+        @deco.Virtual()
+        public nickname: string
+      }
+
+      expect(() => processDynamicallyDefinedModels(NoShapeModel)).toThrow(ModelDeclaredShapeIsNotAShape)
+      expect(() => processDynamicallyDefinedModels(NoShapeModel)).toThrow(
+        /The shape passed to @deco\.Virtual on NoShapeModel#nickname is not a shape: it is undefined\.[\s\S]*Declare the property's shape in @deco\.Virtual on NoShapeModel#nickname, such as\n`@deco\.Virtual\('string'\)`/
+      )
+    })
+
+    it('throws when the models load for a shape of undefined passed with a cast', () => {
+      const deco = new Decorators<typeof UndefinedShapeModel>()
+
+      class UndefinedShapeModel extends ApplicationModel {
+        public override get table() {
+          return 'users' as const
+        }
+
+        @deco.Virtual(undefined as any)
+        public nickname: string
+      }
+
+      expect(() => processDynamicallyDefinedModels(UndefinedShapeModel)).toThrow(
+        /@deco\.Virtual on UndefinedShapeModel#nickname is not a shape: it is undefined/
+      )
+    })
+
+    it('is a compile error, and throws when the models load, for null', () => {
+      const deco = new Decorators<typeof NullShapeModel>()
+
+      class NullShapeModel extends ApplicationModel {
+        public override get table() {
+          return 'users' as const
+        }
+
+        // @ts-expect-error a @deco.Virtual shape may not be null
+        @deco.Virtual(null)
+        public nickname: string
+      }
+
+      expect(() => processDynamicallyDefinedModels(NullShapeModel)).toThrow(ModelDeclaredShapeIsNotAShape)
+      expect(() => processDynamicallyDefinedModels(NullShapeModel)).toThrow(
+        /@deco\.Virtual on NullShapeModel#nickname is not a shape: it is null\./
+      )
+    })
+
+    it('throws when the models load for a number or a boolean passed with a cast', () => {
+      const numberDeco = new Decorators<typeof NumberShapeModel>()
+
+      class NumberShapeModel extends ApplicationModel {
+        public override get table() {
+          return 'users' as const
+        }
+
+        @numberDeco.Virtual(42 as any)
+        public count: number
+      }
+
+      const booleanDeco = new Decorators<typeof BooleanShapeModel>()
+
+      class BooleanShapeModel extends ApplicationModel {
+        public override get table() {
+          return 'users' as const
+        }
+
+        @booleanDeco.Virtual(false as any)
+        public flag: boolean
+      }
+
+      expect(() => processDynamicallyDefinedModels(NumberShapeModel)).toThrow(
+        /@deco\.Virtual on NumberShapeModel#count is not a shape: it is the number 42\./
+      )
+      expect(() => processDynamicallyDefinedModels(BooleanShapeModel)).toThrow(
+        /@deco\.Virtual on BooleanShapeModel#flag is not a shape: it is the boolean false\./
       )
     })
   })

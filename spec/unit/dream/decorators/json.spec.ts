@@ -5,6 +5,7 @@ import JSONDecoratorRequiresJsonColumn from '../../../../src/errors/JSONDecorato
 import JSONDecoratorShapeAdmitsString from '../../../../src/errors/JSONDecoratorShapeAdmitsString.js'
 import JSONDecoratorShapeAllowsNull from '../../../../src/errors/JSONDecoratorShapeAllowsNull.js'
 import ModelDeclaredShapeContainsReference from '../../../../src/errors/ModelDeclaredShapeContainsReference.js'
+import ModelDeclaredShapeIsNotAShape from '../../../../src/errors/ModelDeclaredShapeIsNotAShape.js'
 import ModelDeclaredShapeNamesUnrecognizedType from '../../../../src/errors/ModelDeclaredShapeNamesUnrecognizedType.js'
 import { JSONColumnShape } from '../../../../src/decorators/field/JSON.js'
 import { DreamColumn } from '../../../../src/types/dream.js'
@@ -809,6 +810,76 @@ describe('@deco.JSON', () => {
 
       expect(() => processDynamicallyDefinedModels(CombinatorNamedPropertyTypoModel)).toThrow(
         /'dat' at `properties\.oneOf`[\s\S]*Did you mean 'date'\?/
+      )
+    })
+  })
+
+  context('with a value that is not a shape', () => {
+    it('is a compile error, and throws when the models load, for no shape at all, saying to declare one that admits no string', () => {
+      const deco = new Decorators<typeof NoShapeModel>()
+
+      class NoShapeModel extends ApplicationModel {
+        public override get table() {
+          return 'model_for_openapi_type_specs' as const
+        }
+
+        // @ts-expect-error @deco.JSON requires a shape
+        @deco.JSON()
+        public jsonbData: DreamColumn<NoShapeModel, 'jsonbData'>
+      }
+
+      expect(() => processDynamicallyDefinedModels(NoShapeModel)).toThrow(ModelDeclaredShapeIsNotAShape)
+      expect(() => processDynamicallyDefinedModels(NoShapeModel)).toThrow(
+        /The shape passed to @deco\.JSON on NoShapeModel#jsonbData is not a shape: it is undefined\.[\s\S]*Declare the column's shape in @deco\.JSON on NoShapeModel#jsonbData, one that admits no\nstring, such as `@deco\.JSON\('string\[\]'\)` or an object shape/
+      )
+    })
+
+    it('is a compile error, and throws when the models load, for null', () => {
+      const deco = new Decorators<typeof NullShapeModel>()
+
+      class NullShapeModel extends ApplicationModel {
+        public override get table() {
+          return 'model_for_openapi_type_specs' as const
+        }
+
+        // @ts-expect-error a @deco.JSON shape may not be null
+        @deco.JSON(null)
+        public jsonbData: DreamColumn<NullShapeModel, 'jsonbData'>
+      }
+
+      expect(() => processDynamicallyDefinedModels(NullShapeModel)).toThrow(
+        /@deco\.JSON on NullShapeModel#jsonbData is not a shape: it is null\./
+      )
+    })
+
+    it('throws when the models load for a number or a boolean passed with a cast', () => {
+      const numberDeco = new Decorators<typeof NumberShapeModel>()
+
+      class NumberShapeModel extends ApplicationModel {
+        public override get table() {
+          return 'model_for_openapi_type_specs' as const
+        }
+
+        @numberDeco.JSON(0 as any)
+        public jsonbData: DreamColumn<NumberShapeModel, 'jsonbData'>
+      }
+
+      const booleanDeco = new Decorators<typeof BooleanShapeModel>()
+
+      class BooleanShapeModel extends ApplicationModel {
+        public override get table() {
+          return 'model_for_openapi_type_specs' as const
+        }
+
+        @booleanDeco.JSON(true as any)
+        public jsonbData: DreamColumn<BooleanShapeModel, 'jsonbData'>
+      }
+
+      expect(() => processDynamicallyDefinedModels(NumberShapeModel)).toThrow(
+        /@deco\.JSON on NumberShapeModel#jsonbData is not a shape: it is the number 0\./
+      )
+      expect(() => processDynamicallyDefinedModels(BooleanShapeModel)).toThrow(
+        /@deco\.JSON on BooleanShapeModel#jsonbData is not a shape: it is the boolean true\./
       )
     })
   })
