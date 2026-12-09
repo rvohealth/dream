@@ -88,7 +88,10 @@ export async function restoreNewestSoftDeletedMatch<T extends typeof Dream>(
  * Restores the most recently soft-deleted record matching `attributes` (see
  * `restoreNewestSoftDeletedMatch`), then assigns `with` to it and saves it,
  * returning the saved record, or returns null when no soft-deleted record
- * matches. Call it only after a live lookup has missed.
+ * matches. Call it only after a live lookup has missed. When the deleted
+ * lookup misses, the live lookup is run again in the same transaction, and a
+ * live match (one a concurrent writer restored in between) is assigned `with`
+ * and saved, as the live-match path does, rather than returning null.
  *
  * The lookup, the restore and the save run in one transaction, so a save that
  * fails (a validation error, a hook that throws) undoes the restore. When a
@@ -115,7 +118,19 @@ export async function restoreAndUpdateNewestSoftDeletedMatch<T extends typeof Dr
 ): Promise<InstanceType<T> | null> {
   const restoreAndUpdate = async (txn: DreamTransaction<InstanceType<T>>) => {
     const restoredRecord = await restoreNewestSoftDeletedMatch(dreamClass, txn, attributes, { skipHooks })
-    if (!restoredRecord) return null
+    if (!restoredRecord) {
+      // A concurrent writer may have restored the record after the caller's live lookup missed it, so the
+      // deleted lookup misses too. Look for a live match again and update it, as the live-match path does,
+      // rather than falling through to a create that would collide with it.
+      const liveRecord = await dreamClass
+        .txn(txn)
+        .where(findOrCreateLookupStatement(dreamClass, attributes))
+        .first()
+      if (!liveRecord) return null
+
+      liveRecord.assignAttributes(attrs ?? {})
+      return await saveDream(liveRecord, txn, skipHooks ? { skipHooks } : undefined)
+    }
 
     // undestroy reloads the record, so `with` is assigned after it
     restoredRecord.assignAttributes(attrs ?? {})

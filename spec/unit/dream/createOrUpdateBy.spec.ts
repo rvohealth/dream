@@ -426,6 +426,32 @@ describe('Dream.createOrUpdateBy', () => {
         expect(await Pet.removeDefaultScope('dream:SoftDelete').count()).toEqual(1)
       })
 
+      it('updates the record when a concurrent writer restores it after the live lookup misses', async () => {
+        // the first lookup is the live one, which misses the soft-deleted record; a concurrent writer
+        // restores the record right after it, and every later lookup runs as usual
+        const firstSpy = vi.spyOn(Query.prototype, 'first').mockImplementationOnce(async () => {
+          await Pet.removeDefaultScope('dream:SoftDelete').where({ id: pet.id }).update({ deletedAt: null })
+          return null
+        })
+
+        try {
+          const result = await Pet.createOrUpdateBy(
+            { uniqueColumn: 'x' },
+            { with: { species: 'cat' }, undestroy: true }
+          )
+
+          expect(result.id).toEqual(pet.id)
+          expect(result.species).toEqual('cat')
+        } finally {
+          firstSpy.mockRestore()
+        }
+
+        const reloaded = await Pet.findOrFail(pet.id)
+        expect(reloaded.deletedAt).toBeNull()
+        expect(reloaded.species).toEqual('cat')
+        expect(await Pet.removeDefaultScope('dream:SoftDelete').count()).toEqual(1)
+      })
+
       it('restores its dependent: destroy associations', async () => {
         await Pet.createOrUpdateBy({ uniqueColumn: 'x' }, { with: { species: 'cat' }, undestroy: true })
         expect(await Collar.all()).toMatchDreamModels([collar1, collar2])
