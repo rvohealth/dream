@@ -817,6 +817,18 @@ export interface UpdateOrCreateByExtraOpts<T extends typeof Dream> {
    * BeforeUpdate, AfterUpdate, etc.). Defaults to `false`.
    */
   skipHooks?: boolean
+
+  /**
+   * If `true`, when no live record matches the find attributes, the most
+   * recently soft-deleted match is restored (with its `dependent: 'destroy'`
+   * associations, as `undestroy()` does) and `with` is saved onto it, instead
+   * of a record being created. The restore and the save happen together: if
+   * the save fails, the record stays deleted. Within `txn.updateOrCreateBy`
+   * they run in the caller's transaction, so a caller who catches the error
+   * and commits keeps the record restored without `with`. Throws on a model
+   * that is not a SoftDelete model. Defaults to `false`.
+   */
+  undestroy?: boolean
 }
 
 // Model global names and tables

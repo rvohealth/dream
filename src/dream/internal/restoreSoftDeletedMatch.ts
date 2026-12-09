@@ -6,7 +6,9 @@ import { AllDefaultScopeNames, UpdateablePropertiesForClass } from '../../types/
 import DreamTransaction from '../DreamTransaction.js'
 import { undestroyOptions } from './destroyOptions.js'
 import findOrCreateLookupStatement from './findOrCreateLookupStatement.js'
+import saveDream from './saveDream.js'
 import undestroyDream from './undestroyDream.js'
+import withConcurrentWriterRetry from './withConcurrentWriterRetry.js'
 
 /**
  * @internal
@@ -78,4 +80,49 @@ export async function restoreNewestSoftDeletedMatch<T extends typeof Dream>(
   // row lock: an undestroy is safe to repeat, because the record's own restore matches only a row that is
   // still deleted and each child restore decides against its own row.
   return await undestroyDream(deletedRecord, txn, undestroyOptions<InstanceType<T>>({ skipHooks }))
+}
+
+/**
+ * @internal
+ *
+ * Restores the most recently soft-deleted record matching `attributes` (see
+ * `restoreNewestSoftDeletedMatch`), then assigns `with` to it and saves it,
+ * returning the saved record, or returns null when no soft-deleted record
+ * matches. Call it only after a live lookup has missed.
+ *
+ * The lookup, the restore and the save run in one transaction, so a save that
+ * fails (a validation error, a hook that throws) undoes the restore. When a
+ * transaction is passed, they run inside it, and undoing the restore is the
+ * caller's: a caller who catches the error and commits keeps the record
+ * restored without `with`. Otherwise they run in a transaction of their own,
+ * which is run again if it is undone by a concurrent writer, as a standalone
+ * undestroy is (see `withConcurrentWriterRetry`); each run looks the record up
+ * afresh.
+ *
+ * The save is skipped when `with` changes nothing, since a save runs the
+ * before-update hooks before it checks for changes and the restore has already
+ * run them.
+ */
+export async function restoreAndUpdateNewestSoftDeletedMatch<T extends typeof Dream>(
+  dreamClass: T,
+  txn: DreamTransaction<InstanceType<T>> | null,
+  attributes: UpdateablePropertiesForClass<T>,
+  {
+    with: attrs,
+    skipHooks,
+  }: { with?: UpdateablePropertiesForClass<T> | undefined; skipHooks?: boolean | undefined } = {}
+): Promise<InstanceType<T> | null> {
+  const restoreAndUpdate = async (txn: DreamTransaction<InstanceType<T>>) => {
+    const restoredRecord = await restoreNewestSoftDeletedMatch(dreamClass, txn, attributes, { skipHooks })
+    if (!restoredRecord) return null
+
+    // undestroy reloads the record, so `with` is assigned after it
+    restoredRecord.assignAttributes(attrs ?? {})
+    if (!restoredRecord.isDirty) return restoredRecord
+
+    return await saveDream(restoredRecord, txn, skipHooks ? { skipHooks } : undefined)
+  }
+
+  if (txn) return await restoreAndUpdate(txn)
+  return await withConcurrentWriterRetry(dreamClass, restoreAndUpdate)
 }
