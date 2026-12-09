@@ -1,7 +1,6 @@
 import { SOFT_DELETE_SCOPE_NAME } from '../../decorators/class/SoftDelete.js'
 import Dream from '../../Dream.js'
 import CannotCallUndestroyOnANonSoftDeleteModel from '../../errors/CannotCallUndestroyOnANonSoftDeleteModel.js'
-import ops from '../../ops/index.js'
 import { AllDefaultScopeNames, UpdateablePropertiesForClass } from '../../types/dream.js'
 import DreamTransaction from '../DreamTransaction.js'
 import { undestroyOptions } from './destroyOptions.js'
@@ -47,7 +46,7 @@ export async function findNewestSoftDeletedMatch<T extends typeof Dream>(
     .txn(txn)
     .removeDefaultScope(SOFT_DELETE_SCOPE_NAME as AllDefaultScopeNames<InstanceType<T>>)
     .where(findOrCreateLookupStatement(dreamClass, attributes))
-    .where({ [deletedAtField]: ops.not.equal(null) } as any)
+    .whereNot({ [deletedAtField]: null } as any)
     .order({ [deletedAtField]: 'desc' } as any)
     .first()
 }
