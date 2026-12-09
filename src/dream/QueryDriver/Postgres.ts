@@ -45,11 +45,15 @@ import {
   parsePostgresTime,
   parsePostgresTimeTz,
 } from '../../helpers/customPgParsers.js'
-import { testDatabasePoolSize } from '../../db/testDatabasePool.js'
+import { testDatabaseNameForIndex, testDatabasePoolSize } from '../../db/testDatabasePool.js'
 import EnvInternal from '../../helpers/EnvInternal.js'
 import createDb from './helpers/pg/createDb.js'
 import _dropDb from './helpers/pg/dropDb.js'
 import loadPgClient from './helpers/pg/loadPgClient.js'
+import {
+  refuseCollidingTestDatabaseNames,
+  refuseShortenedTestDatabaseName,
+} from './helpers/pg/refuseTestDatabaseNames.js'
 import DreamTransaction from '../DreamTransaction.js'
 import KyselyQueryDriver from './Kysely.js'
 import type { TestDatabaseLockSession } from './Base.js'
@@ -87,8 +91,14 @@ export default class PostgresQueryDriver<
 > extends KyselyQueryDriver<DreamInstance> {
   /**
    * create the database. Must respond to the NODE_ENV value.
+   *
+   * Throws in the test environment, before connecting, when the configured name
+   * is so long that Postgres would shorten two of the test databases' names to
+   * the same one.
    */
   public static override async dbCreate(connectionName: string) {
+    refuseCollidingTestDatabaseNames(connectionName)
+
     const dreamApp = DreamApp.getOrFail()
     const primaryDbConf = dreamApp.dbConnectionConfig(connectionName, 'primary')
 
@@ -108,8 +118,14 @@ export default class PostgresQueryDriver<
 
   /**
    * delete the database. Must respond to the NODE_ENV value.
+   *
+   * Throws in the test environment, before connecting, when the configured name
+   * is longer than the 63 bytes Postgres keeps, since the shortened name may be
+   * another database's.
    */
   public static override async dbDrop(connectionName: string) {
+    refuseShortenedTestDatabaseName(connectionName)
+
     const dreamApp = DreamApp.getOrFail()
     const primaryDbConf = dreamApp.dbConnectionConfig(connectionName, 'primary')
 
@@ -306,10 +322,36 @@ export default class PostgresQueryDriver<
     }
   }
 
+  /**
+   * migrate the database. Must respond to the NODE_ENV value.
+   *
+   * Throws in the test environment, before any migration runs, when the
+   * configured name is so long that Postgres would shorten two of the test
+   * databases' names to the same one.
+   */
+  public static override async migrate(connectionName: string) {
+    refuseCollidingTestDatabaseNames(connectionName)
+    await super.migrate(connectionName)
+  }
+
+  /**
+   * rollback the database. Must respond to the NODE_ENV value.
+   *
+   * Throws in the test environment, before any migration is rolled back, when
+   * the configured name is so long that Postgres would shorten two of the test
+   * databases' names to the same one.
+   */
+  public static override async rollback(opts: { connectionName: string; steps: number }) {
+    refuseCollidingTestDatabaseNames(opts.connectionName || 'default')
+    await super.rollback(opts)
+  }
+
   public static override async duplicateDatabase(connectionName: string) {
     const dreamApp = DreamApp.getOrFail()
     const parallelTests = dreamApp.parallelTests
     if (!parallelTests) return
+
+    refuseCollidingTestDatabaseNames(connectionName)
 
     DreamCLI.logger.logStartProgress(`duplicating db for parallel tests...`)
     const dbConf = dreamApp.dbConnectionConfig(connectionName, 'primary')
@@ -331,7 +373,7 @@ export default class PostgresQueryDriver<
     // active + still-terminating workers — see src/db/testDatabasePool.ts.
     const poolSize = testDatabasePoolSize(parallelTests)
     for (let i = 2; i <= poolSize; i++) {
-      const workerDatabaseName = `${dbConf.name}_${i}`
+      const workerDatabaseName = testDatabaseNameForIndex(dbConf.name, i)
 
       DreamCLI.logger.logContinueProgress(
         `creating duplicate test database ${workerDatabaseName} for concurrent tests...`,
