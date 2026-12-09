@@ -202,6 +202,39 @@ type DelegatedAttributeOptions<AssociatedModelType, TargetAttributeName> = Assoc
             }
   : NonAutomaticSerializerAttributeOptionsWithPossibleDecimalRenderOption & { optional?: boolean }
 
+/**
+ * Whether the property a `DreamSerializer#rendersOne` or `DreamSerializer#rendersMany` names
+ * may be an association, whose serializer Dream infers from the associated model. Any other
+ * property needs a `serializer` (or a `viewModelClass`).
+ *
+ * The associations of a base model with no table are known only on the models that extend it,
+ * and those of a hand-written data type not at all, so there any property holding a model may
+ * be one.
+ */
+export type MayBeAssociation<DataType, AttributeName, AssociatedModelType> = [DataType] extends [Dream]
+  ? string extends DataType['table']
+    ? HoldsModel<AssociatedModelType>
+    : [AttributeName] extends [AssociationNamesOfTables<DataType['schema'], DataType['table']>]
+      ? true
+      : false
+  : HoldsModel<AssociatedModelType>
+
+type HoldsModel<AssociatedModelType> = [AssociatedModelType] extends [Dream] ? true : false
+
+// distributes over `TableName`, since the `table` of a base model may be a union of its
+// children's tables
+type AssociationNamesOfTables<Schema, TableName> = TableName extends keyof Schema
+  ? keyof Schema[TableName]['associations' & keyof Schema[TableName]]
+  : never
+
+/**
+ * The options argument of `DreamSerializer#rendersOne` and `DreamSerializer#rendersMany`, which
+ * may be left out only for a property that may be an association.
+ */
+export type RendersOptionsArgs<IsAssociation, Options> = IsAssociation extends true
+  ? [options?: Options | undefined]
+  : [options: Options]
+
 type CustomAttributeOpenapi = OpenapiSchemaBodyShorthand | OpenapiShorthandPrimitiveTypes
 
 /**

@@ -1,6 +1,10 @@
+import Decorators from '../../../../src/decorators/Decorators.js'
+import DreamApp from '../../../../src/dream-app/index.js'
 import DreamSerializer from '../../../../src/serializer/DreamSerializer.js'
 import ObjectSerializer from '../../../../src/serializer/ObjectSerializer.js'
+import { DreamColumn } from '../../../../src/types/dream.js'
 import CalendarDate from '../../../../src/utils/datetime/CalendarDate.js'
+import ApplicationModel from '../../../../test-app/app/models/ApplicationModel.js'
 import Balloon from '../../../../test-app/app/models/Balloon.js'
 import Latex from '../../../../test-app/app/models/Balloon/Latex.js'
 import Collar from '../../../../test-app/app/models/Collar.js'
@@ -9,6 +13,8 @@ import PolymorphicTask from '../../../../test-app/app/models/Polymorphic/Task.js
 import Workout from '../../../../test-app/app/models/Polymorphic/Workout.js'
 import User from '../../../../test-app/app/models/User.js'
 import UserViewModel from '../../../../test-app/app/view-models/UserViewModel.js'
+import initializeDreamApp from '../../../../test-app/cli/helpers/initializeDreamApp.js'
+import processDynamicallyDefinedModels from '../../../helpers/processDynamicallyDefinedModels.js'
 
 describe('DreamSerializer#rendersOne', () => {
   it('renders the Dream model’s default serializer and includes the referenced serializer in the returned referencedSerializers array', () => {
@@ -634,12 +640,215 @@ describe('DreamSerializer#rendersOne', () => {
     })
   })
 
+  context('a property that is not an association, when the app boots', () => {
+    const deco = new Decorators<typeof PetWithOwner>()
+
+    class PetWithOwner extends ApplicationModel {
+      public override get table() {
+        return 'pets' as const
+      }
+
+      @deco.BelongsTo('User', { on: 'userId', optional: true })
+      public keeper: User | null
+      public userId: DreamColumn<PetWithOwner, 'userId'>
+
+      public get owner() {
+        return this.keeper
+      }
+
+      public get user() {
+        return this.keeper
+      }
+
+      public get ownerViewModel() {
+        return this.keeper && new UserViewModel({ id: this.keeper.id })
+      }
+    }
+
+    beforeEach(() => {
+      processDynamicallyDefinedModels(PetWithOwner)
+      vi.spyOn(DreamApp.prototype, 'models', 'get').mockReturnValue({
+        ...DreamApp.getOrFail().models,
+        PetWithOwner,
+      })
+    })
+
+    it.each([
+      undefined,
+      {},
+      { serializerKey: 'summary' },
+      { as: 'human' },
+      { flatten: true },
+      { optional: true },
+    ])('is refused with the options %j, naming the serializer, model, method and property', async options => {
+      const PetOwnerSerializer = (data: PetWithOwner) =>
+        DreamSerializer(PetWithOwner, data).rendersOne('owner', options as any)
+      vi.spyOn(DreamApp.prototype, 'serializers', 'get').mockReturnValue({ PetOwnerSerializer })
+
+      await expect(initializeDreamApp()).rejects.toThrow(
+        "PetOwnerSerializer declares .rendersOne('owner') on PetWithOwner, but no association named 'owner' is registered on PetWithOwner"
+      )
+    })
+
+    it('is refused with advice to render the association under another name, or else to pass a serializer', async () => {
+      const PetOwnerSerializer = (data: PetWithOwner) =>
+        DreamSerializer(PetWithOwner, data).rendersOne('owner', {} as any)
+      vi.spyOn(DreamApp.prototype, 'serializers', 'get').mockReturnValue({ PetOwnerSerializer })
+
+      await expect(initializeDreamApp()).rejects.toThrow(".rendersOne('<association>', { as: 'owner' })")
+      await expect(initializeDreamApp()).rejects.toThrow(".rendersOne('owner', { serializer: <serializer> })")
+    })
+
+    it('is refused when the name is an association only of another model on the same table', async () => {
+      // `user` is an association of Pet, and the generated schema merges the associations of
+      // the models on a table, so this compiles
+      const PetOwnerSerializer = (data: PetWithOwner) =>
+        DreamSerializer(PetWithOwner, data).rendersOne('user')
+      vi.spyOn(DreamApp.prototype, 'serializers', 'get').mockReturnValue({ PetOwnerSerializer })
+
+      await expect(initializeDreamApp()).rejects.toThrow(
+        "PetOwnerSerializer declares .rendersOne('user') on PetWithOwner"
+      )
+    })
+
+    it('is accepted with a serializer', async () => {
+      const OwnerSerializer = (data: User) => DreamSerializer(User, data).attribute('name')
+      const PetOwnerSerializer = (data: PetWithOwner) =>
+        DreamSerializer(PetWithOwner, data).rendersOne('owner', { serializer: OwnerSerializer })
+      vi.spyOn(DreamApp.prototype, 'serializers', 'get').mockReturnValue({ PetOwnerSerializer })
+
+      await expect(initializeDreamApp()).resolves.toBeInstanceOf(DreamApp)
+    })
+
+    it('is accepted with a viewModelClass', async () => {
+      const PetOwnerSerializer = (data: PetWithOwner) =>
+        DreamSerializer(PetWithOwner, data).rendersOne('ownerViewModel', { viewModelClass: UserViewModel })
+      vi.spyOn(DreamApp.prototype, 'serializers', 'get').mockReturnValue({ PetOwnerSerializer })
+
+      await expect(initializeDreamApp()).resolves.toBeInstanceOf(DreamApp)
+    })
+  })
+
   // type tests are all intentionally skipped. Instead, add @ts-expect-error
   // comments, which will become invalid if the type errors stop raising
   context('type tests', () => {
     it.skip('it prevents invalid arguments', () => {
       // @ts-expect-error this is a type test to ensure that invalid args raise
       DreamSerializer(Pet, Pet.new()).rendersOne('user', { as: 'abc', abc: 123 })
+    })
+
+    it.skip('requires a serializer for a property that is not an association', () => {
+      class PetWithOwner extends ApplicationModel {
+        public override get table() {
+          return 'pets' as const
+        }
+
+        public name: DreamColumn<PetWithOwner, 'name'>
+        public owner: User | null
+        public maybeOwner?: User
+        public ownerViewModel: UserViewModel | null
+        public home: { address: string }
+      }
+
+      const serializer = DreamSerializer(PetWithOwner, PetWithOwner.new())
+      const OwnerSerializer = (data: User) => DreamSerializer(User, data)
+      const HomeSerializer = (data: { address: string }) => ObjectSerializer(data)
+
+      // @ts-expect-error the options are required
+      serializer.rendersOne('owner')
+      // @ts-expect-error `serializer` is required
+      serializer.rendersOne('owner', {})
+      // @ts-expect-error `serializer` is required
+      serializer.rendersOne('owner', { serializerKey: 'summary' })
+      // @ts-expect-error `serializer` is required
+      serializer.rendersOne('owner', { as: 'human' })
+      // @ts-expect-error `serializer` is required
+      serializer.rendersOne('owner', { flatten: true })
+      // @ts-expect-error `serializer` is required
+      serializer.rendersOne('owner', { optional: true })
+      // @ts-expect-error the options are required
+      serializer.rendersOne('maybeOwner')
+      // @ts-expect-error the options are required
+      serializer.rendersOne('ownerViewModel')
+      // @ts-expect-error `viewModelClass` or `serializer` is required
+      serializer.rendersOne('ownerViewModel', { serializerKey: 'summary' })
+      // @ts-expect-error the options are required
+      serializer.rendersOne('home')
+      // @ts-expect-error the options are required
+      serializer.rendersOne('name')
+
+      serializer.rendersOne('owner', { serializer: OwnerSerializer })
+      serializer.rendersOne('owner', {
+        serializer: OwnerSerializer,
+        as: 'human',
+        flatten: true,
+        optional: true,
+      })
+      serializer.rendersOne('maybeOwner', { serializer: OwnerSerializer })
+      serializer.rendersOne('ownerViewModel', { viewModelClass: UserViewModel })
+      serializer.rendersOne('ownerViewModel', { viewModelClass: UserViewModel, serializerKey: 'summary' })
+      serializer.rendersOne('home', { serializer: HomeSerializer })
+    })
+
+    it.skip('allows an association without a serializer', () => {
+      const serializer = DreamSerializer(Pet, Pet.new())
+
+      serializer.rendersOne('user')
+      serializer.rendersOne('user', undefined)
+      serializer.rendersOne('user', {})
+      serializer.rendersOne('user', { serializerKey: 'summary' })
+      serializer.rendersOne('user', { serializer: (data: User) => DreamSerializer(User, data) })
+      serializer.rendersOne('user', { as: 'human' })
+      serializer.rendersOne('user', { flatten: true })
+      serializer.rendersOne('user', { optional: true })
+      serializer.rendersOne('featuredPost')
+      serializer.rendersOne('currentCollar')
+    })
+
+    it.skip('allows an association of a base model without a serializer', () => {
+      class ModelWithoutTable extends ApplicationModel {
+        public user: User
+        public nullableUser: User | null
+        public optionalUser?: User
+        public home: { address: string }
+      }
+
+      const serializer = DreamSerializer(ModelWithoutTable, null as ModelWithoutTable | null)
+      serializer.rendersOne('user')
+      serializer.rendersOne('nullableUser', { serializerKey: 'summary' })
+      serializer.rendersOne('optionalUser')
+      serializer.rendersOne('optionalUser', { serializerKey: 'summary', flatten: true })
+      // @ts-expect-error the options are required for a property that cannot be an association
+      serializer.rendersOne('home')
+
+      class ModelWithEitherTable extends ApplicationModel {
+        public override get table(): 'pets' | 'collars' {
+          return 'pets'
+        }
+
+        public user: User
+        public pet: Pet
+        public owner: User
+      }
+
+      const eitherTableSerializer = DreamSerializer(ModelWithEitherTable, ModelWithEitherTable.new())
+      eitherTableSerializer.rendersOne('user')
+      eitherTableSerializer.rendersOne('pet', { serializerKey: 'summary' })
+      // @ts-expect-error the options are required
+      eitherTableSerializer.rendersOne('owner')
+    })
+
+    it.skip('allows an association of either of two models that share a table without a serializer', () => {
+      class OtherPet extends ApplicationModel {
+        public override get table() {
+          return 'pets' as const
+        }
+
+        public user: User | null
+      }
+
+      DreamSerializer(Pet, Pet.new()).rendersOne('user')
+      DreamSerializer(OtherPet, OtherPet.new()).rendersOne('user')
     })
   })
 })

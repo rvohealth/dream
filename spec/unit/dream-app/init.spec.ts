@@ -1,3 +1,4 @@
+import Decorators from '../../../src/decorators/Decorators.js'
 import * as LoadModelsModule from '../../../src/dream-app/helpers/importers/importModels.js'
 import DreamApp from '../../../src/dream-app/index.js'
 import Encrypt from '../../../src/encrypt/index.js'
@@ -6,7 +7,13 @@ import DreamAppInitMissingCallToLoadModels from '../../../src/errors/dream-app/D
 import DreamAppInitMissingMissingProjectRoot from '../../../src/errors/dream-app/DreamAppInitMissingMissingProjectRoot.js'
 import DreamAppInitMissingPackageManager from '../../../src/errors/dream-app/DreamAppInitMissingPackageManager.js'
 import InvalidTableName from '../../../src/errors/InvalidTableName.js'
+import InvalidRendersDeclaration from '../../../src/errors/serializers/InvalidRendersDeclaration.js'
+import DreamSerializer from '../../../src/serializer/DreamSerializer.js'
+import { DreamColumn } from '../../../src/types/dream.js'
+import dreamConfCb from '../../../test-app/app/conf/dream.js'
 import ApplicationModel from '../../../test-app/app/models/ApplicationModel.js'
+import User from '../../../test-app/app/models/User.js'
+import processDynamicallyDefinedModels from '../../helpers/processDynamicallyDefinedModels.js'
 
 describe('DreamApp#init', () => {
   const dbCredentials = {
@@ -37,6 +44,96 @@ describe('DreamApp#init', () => {
       }
 
       await expect(DreamApp.init(cb)).resolves.not.toThrow()
+    })
+  })
+
+  context('a registered serializer that renders a non-association without a serializer', () => {
+    const deco = new Decorators<typeof PetWithOwner>()
+
+    class PetWithOwner extends ApplicationModel {
+      public override get table() {
+        return 'pets' as const
+      }
+
+      @deco.BelongsTo('User', { optional: true })
+      public user: User | null
+      public userId: DreamColumn<PetWithOwner, 'userId'>
+
+      public get owner() {
+        return this.user
+      }
+    }
+
+    const PetOwnerSerializer = (data: PetWithOwner) =>
+      DreamSerializer(PetWithOwner, data).rendersOne('owner', {} as any)
+
+    beforeEach(() => {
+      processDynamicallyDefinedModels(PetWithOwner)
+      vi.spyOn(DreamApp.prototype, 'models', 'get').mockReturnValue({ PetWithOwner })
+      vi.spyOn(DreamApp.prototype, 'serializers', 'get').mockReturnValue({ PetOwnerSerializer })
+    })
+
+    it('is refused before the deferred callback runs, leaving the cached app in place', async () => {
+      const cachedDreamApp = DreamApp.getOrFail()
+      const deferCb = vi.fn()
+
+      await expect(DreamApp.init(dreamConfCb, {}, deferCb)).rejects.toThrow(InvalidRendersDeclaration)
+
+      expect(deferCb).not.toHaveBeenCalled()
+      expect(DreamApp.getOrFail()).toBe(cachedDreamApp)
+    })
+
+    it('is refused under bypassDreamIntegrityChecks', async () => {
+      await expect(DreamApp.init(dreamConfCb, { bypassDreamIntegrityChecks: true })).rejects.toThrow(
+        InvalidRendersDeclaration
+      )
+    })
+
+    it('is refused when the name is one every object inherits', async () => {
+      const PetConstructorSerializer = (data: PetWithOwner) =>
+        DreamSerializer(PetWithOwner, data).rendersOne('constructor' as any, {} as any)
+      vi.spyOn(DreamApp.prototype, 'serializers', 'get').mockReturnValue({ PetConstructorSerializer })
+
+      await expect(DreamApp.init(dreamConfCb)).rejects.toThrow(
+        "PetConstructorSerializer declares .rendersOne('constructor') on PetWithOwner"
+      )
+    })
+
+    it('reports the missing call to load models when no models are loaded', async () => {
+      const cb = (app: DreamApp) => {
+        app.set('packageManager', 'pnpm')
+        app.set('projectRoot', 'how/yadoin')
+        app.set('db', dbCredentials)
+      }
+
+      await expect(DreamApp.init(cb)).rejects.toThrow(DreamAppInitMissingCallToLoadModels)
+    })
+  })
+
+  context('a registered serializer on a base model that has no table', () => {
+    it('does not raise an exception, since its associations are registered only on the models that extend it', async () => {
+      const deco = new Decorators<typeof ModelWithoutTable>()
+
+      class ModelWithoutTable extends ApplicationModel {
+        @deco.BelongsTo('User', { optional: true })
+        public user: User | null
+        public userId: string | null
+      }
+
+      class ModelWithTable extends ModelWithoutTable {
+        public override get table() {
+          return 'pets' as const
+        }
+      }
+
+      processDynamicallyDefinedModels(ModelWithTable)
+      vi.spyOn(DreamApp.prototype, 'models', 'get').mockReturnValue({ ModelWithTable })
+
+      const BaseSerializer = (data: ModelWithoutTable) =>
+        DreamSerializer(ModelWithoutTable, data).rendersOne('user')
+      vi.spyOn(DreamApp.prototype, 'serializers', 'get').mockReturnValue({ BaseSerializer })
+
+      await expect(DreamApp.init(dreamConfCb)).resolves.toBeInstanceOf(DreamApp)
     })
   })
 

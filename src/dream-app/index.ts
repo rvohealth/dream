@@ -43,6 +43,7 @@ import {
   nullFlattenedSerializerKeysOfOtherVariants,
 } from '../serializer/helpers/nullFlattenedSerializerKeys.js'
 import serializerNameFromFullyQualifiedModelName from '../serializer/helpers/serializerNameFromFullyQualifiedModelName.js'
+import validateRendersDeclarations from '../serializer/helpers/validateRendersDeclarations.js'
 import { DbConnectionType, LegacyCompatiblePrimaryKeyType } from '../types/db.js'
 import { DreamModelSerializerType, SimpleObjectSerializerType } from '../types/serializer.js'
 import BaseClockTime from '../utils/datetime/BaseClockTime.js'
@@ -94,6 +95,11 @@ export default class DreamApp {
     await dreamApp.inflections?.()
 
     if (!dreamApp.serializers) setCachedSerializers({})
+
+    // Reads the models' decorator metadata rather than the generated schema, so it applies under
+    // `bypassDreamIntegrityChecks` too, and runs before `deferCb`, in which Psychic builds OpenAPI
+    // documents from the serializers
+    if (dreamApp.loadedModels) validateRendersDeclarations(dreamApp.serializers, dreamApp.models)
 
     cacheDreamApp(dreamApp)
 
