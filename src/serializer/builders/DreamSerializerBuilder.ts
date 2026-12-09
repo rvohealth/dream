@@ -12,6 +12,8 @@ import {
   AutomaticSerializerAttributeOptionsForType,
   CustomAttributeOptions,
   DelegatedAttributeOptionsArgs,
+  HoldsOnlyArray,
+  HoldsOnlyOne,
   InternalAnyTypedSerializerAttribute,
   InternalAnyTypedSerializerCustomAttribute,
   InternalAnyTypedSerializerDelegatedAttribute,
@@ -349,8 +351,16 @@ export default class DreamSerializerBuilder<
    * When rendering a Dream association, the serializer and OpenAPI shape are automatically
    * inferred from that associated Dream model's registered serializers.
    *
-   * @param name - The name of an association, or of another property given a `serializer` or
-   *   `viewModelClass` option
+   * It renders a single value: a `BelongsTo`, a `HasOne`, or another property that holds one
+   * object. A `HasMany`, or any other property typed as an array, is a compile error whatever
+   * the options, and `DreamApp.init` refuses a `HasMany` in a registered serializer. Render the
+   * array with `rendersMany`. To render something computed from the whole collection, such as a
+   * summary, render a view model built from it, and preload the collection separately:
+   * `preloadFor` does not preload it, since the view model property is not an association (see
+   * the last example).
+   *
+   * @param name - The name of a `BelongsTo` or `HasOne` association, or of another property
+   *   given a `serializer` or `viewModelClass` option
    * @param options - Configuration options:
    *   - `as` - Rename the association key in the serialized output
    *   - `flatten` - When `true`, spreads the rendered association's attributes directly into
@@ -423,6 +433,16 @@ export default class DreamSerializerBuilder<
    *
    * // Explicit serializer function
    * .rendersOne('owner', { serializer: CustomOwnerSerializer })
+   *
+   * // A summary of a HasMany, through a view model
+   * // in the User model, where `ratings` is a HasMany:
+   * public get ratingSummary() {
+   *   return new RatingSummary(this.ratings)
+   * }
+   * // in the User serializer:
+   * .rendersOne('ratingSummary', { viewModelClass: RatingSummary })
+   * // wherever a User is loaded to be rendered:
+   * User.preloadFor('default').preload('ratings')
    * ```
    */
   public rendersOne<
@@ -500,7 +520,16 @@ export default class DreamSerializerBuilder<
        */
       optional?: boolean
     },
-  >(name: AttributeName, ...options: RendersOptionsArgs<IsAssociation, BaseOptions & SerializerOptions>) {
+  >(
+    name: HoldsOnlyArray<ActualDataType[AttributeName]> extends true
+      ? 'rendersOne renders a single value: render an array with rendersMany, or something computed from it with a view model (viewModelClass), preloading the association separately'
+      : AttributeName,
+    ...options: RendersOptionsArgs<
+      IsAssociation,
+      HoldsOnlyArray<ActualDataType[AttributeName]>,
+      BaseOptions & SerializerOptions
+    >
+  ) {
     this.attributes.push({
       type: 'rendersOne',
       name: name as any,
@@ -516,8 +545,13 @@ export default class DreamSerializerBuilder<
    * When rendering a Dream association, the serializer and OpenAPI shape are automatically
    * inferred from that associated Dream model's registered serializers.
    *
-   * @param name - The name of an association, or of another property given a `serializer` or
-   *   `viewModelClass` option (should resolve to an array)
+   * It renders an array: a `HasMany`, or another property that holds one. A `BelongsTo`, a
+   * `HasOne`, or any other property typed as a single value is a compile error whatever the
+   * options, and `DreamApp.init` refuses such an association in a registered serializer. Render
+   * it with `rendersOne`.
+   *
+   * @param name - The name of a `HasMany` association, or of another property holding an array
+   *   and given a `serializer` or `viewModelClass` option
    * @param options - Configuration options:
    *   - `as` - Rename the association key in the serialized output
    *   - `serializerKey` - Use a specific serializer key from the associated Dream model's
@@ -603,7 +637,16 @@ export default class DreamSerializerBuilder<
     BaseOptions = {
       as?: string
     },
-  >(name: AttributeName, ...options: RendersOptionsArgs<IsAssociation, BaseOptions & SerializerOptions>) {
+  >(
+    name: HoldsOnlyOne<ActualDataType[AttributeName]> extends true
+      ? 'rendersMany renders an array: render a single value with rendersOne'
+      : AttributeName,
+    ...options: RendersOptionsArgs<
+      IsAssociation,
+      HoldsOnlyOne<ActualDataType[AttributeName]>,
+      BaseOptions & SerializerOptions
+    >
+  ) {
     this.attributes.push({
       type: 'rendersMany',
       name: name as any,

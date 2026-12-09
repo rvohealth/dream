@@ -6,8 +6,11 @@ import DreamSerializerBuilder from '../builders/DreamSerializerBuilder.js'
 /**
  * @internal
  *
- * Refuses a `rendersOne` or `rendersMany` on a `DreamSerializer` that names a property that is
- * not an association of its model and gives nothing that says which serializer renders it.
+ * Refuses a `rendersOne` or `rendersMany` on a `DreamSerializer` that names:
+ * - an association the method cannot render whatever its options: `rendersOne` a `HasMany`, or
+ *   `rendersMany` a `BelongsTo` or `HasOne`
+ * - a property that is not an association of its model, with nothing that says which serializer
+ *   renders it
  *
  * Only serializers on a model in `models` are checked. A base model with no table is not among
  * them: its associations are registered only on the models that extend it, so they would look
@@ -35,12 +38,19 @@ export default function validateRendersDeclarations(
       // a name every object inherits, such as `constructor`, finds a value that is not
       // association metadata, and so has no association `type`
       const associationType = dreamClass['getAssociationMetadata'](attribute.name)?.type
-      if (associationType) continue
-
       const { options } = attribute
-      if (options.serializer || options.viewModelClass || options.dreamClass) continue
+      const isValid = associationType
+        ? (associationType === 'HasMany') === (attribute.type === 'rendersMany')
+        : options.serializer || options.viewModelClass || options.dreamClass
+      if (isValid) continue
 
-      throw new InvalidRendersDeclaration(serializerName, dreamClass, attribute.type, attribute.name)
+      throw new InvalidRendersDeclaration(
+        serializerName,
+        dreamClass,
+        attribute.type,
+        attribute.name,
+        associationType
+      )
     }
   }
 }

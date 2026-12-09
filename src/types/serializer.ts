@@ -228,10 +228,39 @@ type AssociationNamesOfTables<Schema, TableName> = TableName extends keyof Schem
   : never
 
 /**
- * The options argument of `DreamSerializer#rendersOne` and `DreamSerializer#rendersMany`, which
- * may be left out only for a property that may be an association.
+ * Whether a property's type holds an array in every case, as a `HasMany` does, so that
+ * `rendersOne` cannot render it. A type that admits a single value too, such as `any`, `object`
+ * or `Pet | Pet[]`, does not.
  */
-export type RendersOptionsArgs<IsAssociation, Options> = IsAssociation extends true
+export type HoldsOnlyArray<PropertyType> = [OneOrMany<NonNullable<PropertyType>>] extends ['many']
+  ? true
+  : false
+
+/**
+ * Whether a property's type holds a single value in every case, as a `BelongsTo` and a `HasOne`
+ * do, so that `rendersMany` cannot render it. A type that admits an array too, such as `any`,
+ * `object` or `Pet | Pet[]`, does not.
+ */
+export type HoldsOnlyOne<PropertyType> = [OneOrMany<NonNullable<PropertyType>>] extends ['one'] ? true : false
+
+// distributes over the members of a union, so one that holds both resolves to both
+type OneOrMany<PropertyType> = [PropertyType] extends [never]
+  ? 'one' | 'many'
+  : PropertyType extends readonly unknown[]
+    ? 'many'
+    : unknown[] extends PropertyType
+      ? 'one' | 'many'
+      : 'one'
+
+/**
+ * The options argument of `DreamSerializer#rendersOne` and `DreamSerializer#rendersMany`, which
+ * may be left out only for a property that may be an association. For one the method cannot
+ * render whatever its options, it may be left out too, so that the compile error is the one on
+ * the property's name.
+ */
+export type RendersOptionsArgs<IsAssociation, IsWrongMethod, Options> = true extends
+  | IsAssociation
+  | IsWrongMethod
   ? [options?: Options | undefined]
   : [options: Options]
 
