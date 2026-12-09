@@ -791,6 +791,25 @@ export interface CreateOrFindByExtraOpts<T extends typeof Dream> {
    * Defaults to `false`.
    */
   skipHooks?: boolean
+
+  /**
+   * If `true`, a soft-deleted record matching the find attributes can be
+   * restored (with its `dependent: 'destroy'` associations, as `undestroy()`
+   * does) and returned. It is restored only when no live record matches: for
+   * findOrCreateBy, instead of creating a record; for createOrFindBy, only
+   * when the insert collides with an existing record. When several
+   * soft-deleted records match, the most recently deleted is restored.
+   * `createWith` is not applied to a restored record. The restore runs the
+   * model's update hooks, as `undestroy()` does, unless `skipHooks` is set.
+   *
+   * Under a partial unique index that leaves soft-deleted records out (for
+   * example, `WHERE deleted_at IS NULL`), createOrFindBy's insert does not
+   * collide, so it creates a record and restores nothing.
+   *
+   * Throws on a model that is not a SoftDelete model, before running any
+   * query. Defaults to `false`.
+   */
+  undestroy?: boolean
 }
 
 export interface UpdateOrCreateByExtraOpts<T extends typeof Dream> {
@@ -805,6 +824,38 @@ export interface UpdateOrCreateByExtraOpts<T extends typeof Dream> {
    * BeforeUpdate, AfterUpdate, etc.). Defaults to `false`.
    */
   skipHooks?: boolean
+
+  /**
+   * If `true`, a soft-deleted record matching the find attributes can be
+   * restored (with its `dependent: 'destroy'` associations, as `undestroy()`
+   * does) and `with` saved onto it. It is restored only when no live record
+   * matches: for updateOrCreateBy, instead of creating a record; for
+   * createOrUpdateBy, only when the insert collides with an existing record.
+   * When several soft-deleted records match, the most recently deleted is
+   * restored. The restore and the save happen together: if the save fails,
+   * the record stays deleted. Within `txn.updateOrCreateBy` they run in the
+   * caller's transaction, so what a caller who catches an error and commits
+   * keeps depends on where it was thrown. A validation error, or an error
+   * thrown by a before-save or before-update hook while `with` is saved, comes
+   * before `with` is written, so the record stays restored without `with`; an
+   * error thrown by an after-save or after-update hook while `with` is saved
+   * comes after it is written, so the record keeps `with` too. The restore runs
+   * the update hooks before `with` is saved: a before-update hook that throws
+   * there leaves the record deleted, and an after-update hook that throws there
+   * leaves it restored without `with`. An error raised by the database (for example, a violated NOT NULL,
+   * check or unique constraint) is different on Postgres: it aborts the
+   * caller's transaction, so the transaction cannot commit and the record
+   * stays deleted. The restore runs the model's update
+   * hooks, as `undestroy()` does, unless `skipHooks` is set.
+   *
+   * Under a partial unique index that leaves soft-deleted records out (for
+   * example, `WHERE deleted_at IS NULL`), createOrUpdateBy's insert does not
+   * collide, so it creates a record and restores nothing.
+   *
+   * Throws on a model that is not a SoftDelete model, before running any
+   * query. Defaults to `false`.
+   */
+  undestroy?: boolean
 }
 
 // Model global names and tables

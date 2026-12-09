@@ -1,6 +1,7 @@
 import { CompiledQuery, Selectable } from 'kysely'
 
 import yoctocolors from 'yoctocolors'
+import { SOFT_DELETE_SCOPE_NAME } from './decorators/class/SoftDelete.js'
 import { STI_SCOPE_NAME } from './decorators/class/STI.js'
 import { VirtualAttributeStatement } from './decorators/field-or-getter/Virtual.js'
 import associationToGetterSetterProp from './decorators/field/association/associationToGetterSetterProp.js'
@@ -32,6 +33,11 @@ import { destroyOptions, reallyDestroyOptions, undestroyOptions } from './dream/
 import ensureSTITypeFieldIsSet from './dream/internal/ensureSTITypeFieldIsSet.js'
 import findOrCreateBy from './dream/internal/findOrCreateBy.js'
 import findOrCreateLookupStatement from './dream/internal/findOrCreateLookupStatement.js'
+import {
+  ensureUndestroyableModel,
+  restoreAndUpdateNewestSoftDeletedMatch,
+  restoreNewestSoftDeletedMatch,
+} from './dream/internal/restoreSoftDeletedMatch.js'
 import type {
   InstanceDestroyOptions,
   InstanceUpdateOptions,
@@ -1589,15 +1595,18 @@ export default class Dream {
    *
    * The lookup applies the model's default scopes, so a conflicting
    * record they hide (for example, a soft-deleted one under a plain
-   * unique index) is never returned. When the lookup finds nothing,
-   * `CreateOrFindByFailedToCreateAndFind` is thrown. When the database
+   * unique index) is never returned, unless `undestroy: true` is passed,
+   * in which case the most recently soft-deleted record matching the find
+   * attributes is restored and returned. When nothing is found, `CreateOrFindByFailedToCreateAndFind`
+   * is thrown. When the database
    * identifies the violated unique index (Postgres does, unless it is an
    * expression or partial index), its message names the `createWith`
    * attributes that index covers as the likely cause, unless the index
    * also covers every find attribute. When the index covers only find
    * attributes, or every find attribute, and the record is found with the
    * model's default scopes removed, the message names the default scope
-   * likely hiding it. Otherwise it lists the possible causes.
+   * likely hiding it (never `dream:SoftDelete` when `undestroy: true` is
+   * passed). Otherwise it lists the possible causes.
    *
    * ```ts
    * const logEntry = await LogEntry.createOrFindBy({ externalId }, { createWith: params })
@@ -1607,6 +1616,7 @@ export default class Dream {
    * @param extraOpts - Additional options
    * @param extraOpts.createWith - additional attributes to persist when creating, but not used for finding
    * @param extraOpts.skipHooks - if true, will skip applying model hooks. Defaults to false
+   * @param extraOpts.undestroy - if true, restores and returns a soft-deleted matching record when no live record matches, without applying createWith. Defaults to false
    * @returns A dream instance
    */
   public static async createOrFindBy<T extends typeof Dream>(
@@ -1614,7 +1624,9 @@ export default class Dream {
     attributes: FindablePropertiesForClass<T>,
     extraOpts: CreateOrFindByExtraOpts<T> = {}
   ): Promise<InstanceType<T>> {
-    const { skipHooks } = extraOpts
+    const { skipHooks, undestroy } = extraOpts
+
+    if (undestroy) ensureUndestroyableModel(this, 'createOrFindBy')
 
     try {
       const dreamModel = this.new({
@@ -1628,12 +1640,25 @@ export default class Dream {
         const lookup = findOrCreateLookupStatement(this, attributes as UpdateablePropertiesForClass<T>)
         // where().first() rather than findBy: a value the database rejects is raised, never read as no match
         const dreamModel = await this.where(lookup).first()
-        if (!dreamModel)
-          throw new CreateOrFindByFailedToCreateAndFind(
+        if (dreamModel) return dreamModel
+
+        if (undestroy) {
+          // a restored record is found, not created, so `createWith` is not applied to it
+          const restoredRecord = await restoreNewestSoftDeletedMatch(
             this,
-            await this.createOrFindFailureCause(err, lookup, extraOpts.createWith)
+            null,
+            attributes as UpdateablePropertiesForClass<T>,
+            { skipHooks }
           )
-        return dreamModel
+          if (restoredRecord) return restoredRecord
+        }
+
+        throw new CreateOrFindByFailedToCreateAndFind(
+          this,
+          await this.createOrFindFailureCause(err, lookup, extraOpts.createWith, {
+            unreportedDefaultScopes: undestroy ? [SOFT_DELETE_SCOPE_NAME] : [],
+          })
+        )
       }
       throw err
     }
@@ -1652,6 +1677,7 @@ export default class Dream {
    * @param extraOpts - Additional options
    * @param extraOpts.with - additional attributes to persist when updating and creating, but not used for finding
    * @param extraOpts.skipHooks - if true, will skip applying model hooks. Defaults to false
+   * @param extraOpts.undestroy - if true, restores a soft-deleted matching record and saves `with` onto it when no live record matches. Defaults to false
    * @returns A dream instance
    */
   public static async updateOrCreateBy<T extends typeof Dream>(
@@ -1676,20 +1702,24 @@ export default class Dream {
    *
    * The lookup applies the model's default scopes, so a conflicting
    * record they hide (for example, a soft-deleted one under a plain
-   * unique index) is never updated. When the lookup finds nothing,
-   * `CreateOrUpdateByFailedToCreateAndUpdate` is thrown. When the database
+   * unique index) is never updated, unless `undestroy: true` is passed,
+   * in which case the most recently soft-deleted record matching the find
+   * attributes is restored and updated. When nothing is found, `CreateOrUpdateByFailedToCreateAndUpdate`
+   * is thrown. When the database
    * identifies the violated unique index (Postgres does, unless it is an
    * expression or partial index), its message names the `with`
    * attributes that index covers as the likely cause, unless the index
    * also covers every find attribute. When the index covers only find
    * attributes, or every find attribute, and the record is found with the
    * model's default scopes removed, the message names the default scope
-   * likely hiding it. Otherwise it lists the possible causes.
+   * likely hiding it (never `dream:SoftDelete` when `undestroy: true` is
+   * passed). Otherwise it lists the possible causes.
    *
    * @param attributes - The base attributes for finding which record to update, also used when creating
    * @param extraOpts - Additional options
    * @param extraOpts.with - additional attributes to persist when updating and creating, but not used for finding
    * @param extraOpts.skipHooks - if true, will skip applying model hooks. Defaults to false
+   * @param extraOpts.undestroy - if true, restores a soft-deleted matching record and saves `with` onto it when no live record matches. Defaults to false
    * @returns A dream instance
    */
   public static async createOrUpdateBy<T extends typeof Dream>(
@@ -1697,7 +1727,9 @@ export default class Dream {
     attributes: FindablePropertiesForClass<T>,
     extraOpts: UpdateOrCreateByExtraOpts<T> = {}
   ): Promise<InstanceType<T>> {
-    const { skipHooks } = extraOpts
+    const { skipHooks, undestroy } = extraOpts
+
+    if (undestroy) ensureUndestroyableModel(this, 'createOrUpdateBy')
 
     try {
       return await this.create(
@@ -1712,17 +1744,30 @@ export default class Dream {
         const lookup = findOrCreateLookupStatement(this, attributes as UpdateablePropertiesForClass<T>)
         // where().first() rather than findBy: a value the database rejects is raised, never read as no match
         const existingRecord = await this.where(lookup).first()
-        if (!existingRecord)
-          throw new CreateOrUpdateByFailedToCreateAndUpdate(
-            this,
-            await this.createOrFindFailureCause(err, lookup, extraOpts.with)
-          )
         const { with: attrs } = extraOpts
 
         if (existingRecord) {
           existingRecord.assignAttributes(attrs ?? {})
           return await saveDream(existingRecord, null, skipHooks ? { skipHooks } : undefined)
         }
+
+        if (undestroy) {
+          // opened after the insert failed in autocommit, so no savepoint is needed
+          const restoredRecord = await restoreAndUpdateNewestSoftDeletedMatch(
+            this,
+            null,
+            attributes as UpdateablePropertiesForClass<T>,
+            { with: attrs, skipHooks }
+          )
+          if (restoredRecord) return restoredRecord
+        }
+
+        throw new CreateOrUpdateByFailedToCreateAndUpdate(
+          this,
+          await this.createOrFindFailureCause(err, lookup, extraOpts.with, {
+            unreportedDefaultScopes: undestroy ? [SOFT_DELETE_SCOPE_NAME] : [],
+          })
+        )
       }
       throw err
     }
@@ -1740,12 +1785,17 @@ export default class Dream {
    * default scopes hide is the record the insert conflicted with. Otherwise
    * the cause is undetermined, and a hidden record matching the find
    * attributes is only a candidate.
+   *
+   * @param unreportedDefaultScopes - default scopes the caller's lookups
+   * already removed (`dream:SoftDelete` when `undestroy` is on), which are
+   * never named as hiding the record
    */
   private static async createOrFindFailureCause<T extends typeof Dream>(
     this: T,
     error: unknown,
     lookup: WhereStatement<InstanceType<T>>,
-    extraAttributes: UpdateablePropertiesForClass<T> | undefined
+    extraAttributes: UpdateablePropertiesForClass<T> | undefined,
+    { unreportedDefaultScopes = [] }: { unreportedDefaultScopes?: string[] } = {}
   ): Promise<CreateOrFindFailureCause> {
     const connectionName = this.prototype.connectionName
     const indexColumns = await Query.dbDriverClass(connectionName).violatedUniqueIndexColumns(
@@ -1771,7 +1821,7 @@ export default class Dream {
         return { kind: 'conflictingAttributes', attributes: conflictingAttributes }
     }
 
-    const hidingDefaultScopes = await this.defaultScopesHidingLookup(lookup)
+    const hidingDefaultScopes = await this.defaultScopesHidingLookup(lookup, unreportedDefaultScopes)
     const indexCoversOnlyFindAttributes = !!indexAttributes?.every(attribute => attribute in lookup)
     if (hidingDefaultScopes.length && (indexCoversOnlyFindAttributes || indexCoversEveryFindAttribute))
       return { kind: 'hiddenByDefaultScope', defaultScopes: hidingDefaultScopes }
@@ -1791,15 +1841,23 @@ export default class Dream {
    * array otherwise. The STI type discriminator is never removed. One probe
    * with every removable scope removed cannot tell which of several scopes
    * hid the record, so all of them are returned as candidates.
+   *
+   * The probe still removes `unreportedDefaultScopes`, but they are left out
+   * of the returned candidates: the caller's lookups already removed them, so
+   * they cannot be what hid the record from it.
    */
   private static async defaultScopesHidingLookup<T extends typeof Dream>(
     this: T,
-    lookup: WhereStatement<InstanceType<T>>
+    lookup: WhereStatement<InstanceType<T>>,
+    unreportedDefaultScopes: string[]
   ): Promise<string[]> {
     const removableDefaultScopes = this['scopes'].default
       .map(scope => scope.method)
       .filter(scopeName => scopeName !== STI_SCOPE_NAME)
-    if (!removableDefaultScopes.length) return []
+    const reportableDefaultScopes = removableDefaultScopes.filter(
+      scopeName => !unreportedDefaultScopes.includes(scopeName)
+    )
+    if (!reportableDefaultScopes.length) return []
 
     let query: Query<InstanceType<T>, any> = this.query()
     for (const scopeName of removableDefaultScopes) {
@@ -1807,7 +1865,7 @@ export default class Dream {
     }
 
     // where() rather than findBy: a value the database rejects is raised, never read as no match
-    return (await query.where(lookup).exists()) ? removableDefaultScopes : []
+    return (await query.where(lookup).exists()) ? reportableDefaultScopes : []
   }
 
   /**
@@ -2126,6 +2184,7 @@ export default class Dream {
    * @param extraOpts - Additional options
    * @param extraOpts.createWith - additional attributes to persist when creating, but not used for finding
    * @param extraOpts.skipHooks - if true, will skip applying model hooks. Defaults to false
+   * @param extraOpts.undestroy - if true, restores and returns a soft-deleted matching record when no live record matches, without applying createWith. Defaults to false
    * @returns A dream instance
    */
   public static async findOrCreateBy<T extends typeof Dream>(

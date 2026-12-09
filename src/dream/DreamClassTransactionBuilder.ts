@@ -529,6 +529,7 @@ export default class DreamClassTransactionBuilder<
    * @param extraOpts - Additional options
    * @param extraOpts.createWith - additional attributes to persist when creating, but not used for finding
    * @param extraOpts.skipHooks - if true, will skip applying model hooks. Defaults to false
+   * @param extraOpts.undestroy - if true, restores and returns a soft-deleted matching record when no live record matches, without applying createWith. Defaults to false
    * @returns A dream instance
    */
   public async findOrCreateBy<I extends DreamClassTransactionBuilder<DreamClass, DreamInstance>>(
@@ -558,6 +559,7 @@ export default class DreamClassTransactionBuilder<
    * @param attributes - The base attributes for finding, but also the attributes to use when creating
    * @param extraOpts.with - additional attributes to persist when updating and creating, but not used for finding
    * @param extraOpts.skipHooks - if true, will skip applying model hooks. Defaults to false
+   * @param extraOpts.undestroy - if true, restores a soft-deleted matching record and saves `with` onto it when no live record matches. The restore runs in this transaction, so undoing it after a failed save is the caller's rollback. Defaults to false
    * @returns A dream instance
    */
   public async updateOrCreateBy<I extends DreamClassTransactionBuilder<DreamClass, DreamInstance>>(
