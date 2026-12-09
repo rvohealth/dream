@@ -1,7 +1,14 @@
 import Dream from '../../Dream.js'
 import InvalidRendersDeclaration from '../../errors/serializers/InvalidRendersDeclaration.js'
-import { DreamModelSerializerType, SimpleObjectSerializerType } from '../../types/serializer.js'
+import {
+  DreamModelSerializerType,
+  InternalAnyTypedSerializerRendersMany,
+  InternalAnyTypedSerializerRendersOne,
+  SimpleObjectSerializerType,
+} from '../../types/serializer.js'
 import DreamSerializerBuilder from '../builders/DreamSerializerBuilder.js'
+
+type RendersAttribute = InternalAnyTypedSerializerRendersOne<any> | InternalAnyTypedSerializerRendersMany<any>
 
 /**
  * @internal
@@ -37,32 +44,49 @@ export default function validateRendersDeclarations(
 
     for (const attribute of builder['attributes']) {
       if (attribute.type !== 'rendersOne' && attribute.type !== 'rendersMany') continue
-
-      const { options } = attribute
-      const givesSerializer = options.serializer || options.viewModelClass || options.dreamClass
-
-      // a name every object inherits, such as `constructor`, finds a value that is not
-      // association metadata, and so has no association `type`
-      const associationTypes = modelsToCheck.map(
-        model => model['getAssociationMetadata'](attribute.name)?.type
-      )
-      const mayBeValid = modelsToCheck.some((model, index) => {
-        const associationType = associationTypes[index]
-        return associationType
-          ? (associationType === 'HasMany') === (attribute.type === 'rendersMany')
-          : givesSerializer || !hasAllAssociations(model, registeredModels)
-      })
-      if (mayBeValid) continue
+      if (modelsToCheck.some(model => mayBeValid(attribute, model, registeredModels))) continue
 
       throw new InvalidRendersDeclaration(
         serializerName,
         dreamClass,
         attribute.type,
         attribute.name,
-        associationTypes.find(associationType => associationType)
+        modelsToCheck.map(model => associationType(model, attribute.name)).find(type => type)
       )
     }
   }
+}
+
+/**
+ * Whether the declaration is valid for `model`, or cannot be judged because the model's
+ * associations are incomplete.
+ */
+function mayBeValid(
+  { type: method, name, options }: RendersAttribute,
+  model: typeof Dream,
+  registeredModels: (typeof Dream)[]
+): boolean {
+  switch (associationType(model, name)) {
+    case 'HasMany':
+      return method === 'rendersMany'
+
+    case 'BelongsTo':
+    case 'HasOne':
+      return method === 'rendersOne'
+
+    case undefined:
+      if (options.serializer || options.viewModelClass || options.dreamClass) return true
+      return !hasAllAssociations(model, registeredModels)
+  }
+}
+
+/**
+ * The kind of association `name` is on `model`, or undefined when it is not one. A name every
+ * object inherits, such as `constructor`, finds a value that is not association metadata, and so
+ * has no `type`.
+ */
+function associationType(model: typeof Dream, name: string) {
+  return model['getAssociationMetadata'](name)?.type
 }
 
 /**
