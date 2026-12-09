@@ -31,6 +31,19 @@ context.skip('type tests', () => {
       // @ts-expect-error a condition accepts only and, andNot and andAny
       .innerJoin('posts', { an: { body: 'hello' } })
 
+    // the same at the end of a chain of two and of three associations
+    User.query()
+      // @ts-expect-error a condition accepts only and, andNot and andAny
+      .innerJoin('posts', 'comments', { and: { body: 'hello' }, body: 'hello' })
+
+    User.query()
+      // @ts-expect-error a condition accepts only and, andNot and andAny
+      .innerJoin('posts', 'comments', 'post', { and: { body: 'hello' }, body: 'hello' })
+
+    // allowed: the same conditions without the stray key
+    User.query().innerJoin('posts', 'comments', { and: { body: 'hello' } })
+    User.query().innerJoin('posts', 'comments', 'post', { and: { body: 'hello' } })
+
     // allowed: and, andNot and andAny together, at the end of the chain and mid-chain
     User.query().innerJoin('posts', {
       and: { body: 'hello' },
@@ -50,6 +63,10 @@ context.skip('type tests', () => {
     User.query()
       // @ts-expect-error a condition accepts only and, andNot and andAny
       .innerJoin('posts', condition, 'comments')
+
+    User.query()
+      // @ts-expect-error a condition accepts only and, andNot and andAny
+      .innerJoin('posts', 'comments', condition)
 
     // allowed: a type that declares no specific keys, which the runtime check covers instead
     const untypedCondition: Record<string, unknown> = { and: { body: 'hello' } }

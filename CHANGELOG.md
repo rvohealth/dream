@@ -1,6 +1,7 @@
 ## 2.50.1
 
 - **Type-checking an app whose models declare `and` clauses on `@deco.HasMany` or `@deco.HasOne` uses far fewer types and less memory.** Since 2.42.1, each such model made the TypeScript compiler build the `and` clause's where statement for every table in the schema, not only for the associated table, so the cost grew with the number of tables times the number of models declaring an `and` clause, and a large app could run `tsc` out of heap. Each clause now costs what it did before 2.42.1. This changes no behavior and no types: `ops.similarity`, `ops.wordSimilarity` and `ops.strictWordSimilarity` remain compile errors in the `and`, `andNot` and `andAny` of an association declaration, and everything else those clauses accepted is still accepted.
+- **Type-checking a call to `innerJoin`, `leftJoin`, `leftJoinPreload` or `leftJoinLoad` uses far fewer types and less memory.** Since 2.36.0, the check that refuses a key that is not `and`, `andNot` or `andAny` in the trailing conditions of such a call was applied to the whole set of arguments the call accepts, so each call cost the compiler several thousand types, and the cost grew with the number of such calls in an app. The check is now applied only to the conditions object. This changes no behavior and no types: the same calls compile and the same calls are refused, at the same positions and with the same error codes. In the message of an error on a conditions variable that carries a stray key, the compiler may name the parameter type differently.
 
 ## 2.50.0
 

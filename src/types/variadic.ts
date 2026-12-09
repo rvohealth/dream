@@ -54,18 +54,24 @@ declare const onlyConditionKeys: unique symbol
  * parameter (it drives the joined-associations return type), so the
  * argument is checked against its own inferred type and an extra key on
  * an object literal escapes the excess-property check. Given the inferred
- * `LastArg`, this narrows the object members of `Allowed` to a shape no
- * value carries whenever `LastArg` has a key other than `and`, `andNot`
- * or `andAny`: the inferred type then fails its constraint, TypeScript
- * falls back to the constraint, and an object literal gets the ordinary
+ * `LastArg`, this is intersected with each condition object a chain
+ * argument accepts (see `AllowedNextArgValuesForJoin` and
+ * `AllowedNextArgValuesForLeftJoinLoad`). It is `unknown`, which leaves the
+ * condition object as it is, unless `LastArg` has a key other than `and`,
+ * `andNot` or `andAny`. Then it narrows the condition object to a shape no
+ * value carries: the inferred type fails its constraint, TypeScript falls
+ * back to the constraint, and an object literal gets the ordinary
  * excess-property error at the stray key.
+ *
+ * It is applied where the condition object is built, and not by picking the
+ * object members out of the finished union of allowed arguments: `Exclude`
+ * and `Extract` over that union made the compiler resolve the union, and
+ * compare every member of it with `object` and with an array, at every join
+ * call, which cost several thousand types per call.
  */
-type WithoutStrayConditionKeys<LastArg, Allowed> = [StrayConditionKeys<LastArg>] extends [never]
-  ? Allowed
-  :
-      | Exclude<Allowed, object>
-      | Extract<Allowed, readonly unknown[]>
-      | (Exclude<Extract<Allowed, object>, readonly unknown[]> & { [onlyConditionKeys]: never })
+type StrayConditionKeysGuard<LastArg> = [StrayConditionKeys<LastArg>] extends [never]
+  ? unknown
+  : { [onlyConditionKeys]: never }
 
 /**
  * Given a union of table names and an association name, returns the
@@ -101,6 +107,9 @@ export type VariadicLoadArgs<
   ConcreteTableName,
   ConcreteArgs,
   'load',
+  // the load variants take their arguments as given, so an object literal
+  // gets the ordinary excess-property check and needs no guard
+  unknown,
   // load/preload issue a separate query per association, so reusing an
   // association name or alias never causes a namespace collision, and no
   // namespaces are tracked.
@@ -123,7 +132,7 @@ export type VariadicLeftJoinLoadArgs<
   ConcreteTableName extends keyof Schema & AssociationTableNames<DB, Schema> & keyof DB,
   ConcreteArgs extends readonly unknown[],
   // the final argument, when the caller infers it as a type parameter
-  // (see WithoutStrayConditionKeys)
+  // (see StrayConditionKeysGuard)
   LastArg = never,
   //
   SchemaAssociations = Schema[ConcreteTableName]['associations' & keyof Schema[ConcreteTableName]],
@@ -136,26 +145,24 @@ export type VariadicLeftJoinLoadArgs<
         AliasedSchemaAssociation<Schema, ConcreteTableName>,
         `${PolymorphicBelongsToNames & string} as ${string}`
       >,
-> = WithoutStrayConditionKeys<
-  LastArg,
-  VariadicCheckThenRecurse<
-    I,
-    DB,
-    Schema,
-    ConcreteTableName,
-    ConcreteArgs,
-    'leftJoinLoad',
-    // Dream configures Kysely to use camel case in Typescript land and
-    // convert to snake case in SQL; however, Dream reference snake-cased table names.
-    // Without camelizing, the table name of the starting model could conflict with the
-    // snake-cased version of an association name. By camelizing the table that goes
-    // into the UsedNamespaces, we prevent this from happeing at the type level.
-    Camelized<ConcreteTableName>,
-    0,
-    null,
-    never,
-    AllowedNextArgValues | Readonly<AllowedNextArgValues[]>
-  >
+> = VariadicCheckThenRecurse<
+  I,
+  DB,
+  Schema,
+  ConcreteTableName,
+  ConcreteArgs,
+  'leftJoinLoad',
+  StrayConditionKeysGuard<LastArg>,
+  // Dream configures Kysely to use camel case in Typescript land and
+  // convert to snake case in SQL; however, Dream reference snake-cased table names.
+  // Without camelizing, the table name of the starting model could conflict with the
+  // snake-cased version of an association name. By camelizing the table that goes
+  // into the UsedNamespaces, we prevent this from happeing at the type level.
+  Camelized<ConcreteTableName>,
+  0,
+  null,
+  never,
+  AllowedNextArgValues | Readonly<AllowedNextArgValues[]>
 >
 ///////////////////////////////
 // end:VARIADIC LEFT JOIN LOAD
@@ -170,7 +177,7 @@ export type VariadicJoinsArgs<
   ConcreteTableName extends keyof Schema & AssociationTableNames<DB, Schema> & keyof DB,
   ConcreteArgs extends readonly unknown[],
   // the final argument, when the caller infers it as a type parameter
-  // (see WithoutStrayConditionKeys)
+  // (see StrayConditionKeysGuard)
   LastArg = never,
   //
   SchemaAssociations = Schema[ConcreteTableName]['associations' & keyof Schema[ConcreteTableName]],
@@ -183,26 +190,24 @@ export type VariadicJoinsArgs<
         AliasedSchemaAssociation<Schema, ConcreteTableName>,
         `${PolymorphicBelongsToNames & string} as ${string}`
       >,
-> = WithoutStrayConditionKeys<
-  LastArg,
-  VariadicCheckThenRecurse<
-    I,
-    DB,
-    Schema,
-    ConcreteTableName,
-    ConcreteArgs,
-    'join',
-    // Dream configures Kysely to use camel case in Typescript land and
-    // convert to snake case in SQL; however, Dream reference snake-cased table names.
-    // Without camelizing, the table name of the starting model could conflict with the
-    // snake-cased version of an association name. By camelizing the table that goes
-    // into the UsedNamespaces, we prevent this from happeing at the type level.
-    Camelized<ConcreteTableName>,
-    0,
-    null,
-    never,
-    AllowedNextArgValues
-  >
+> = VariadicCheckThenRecurse<
+  I,
+  DB,
+  Schema,
+  ConcreteTableName,
+  ConcreteArgs,
+  'join',
+  StrayConditionKeysGuard<LastArg>,
+  // Dream configures Kysely to use camel case in Typescript land and
+  // convert to snake case in SQL; however, Dream reference snake-cased table names.
+  // Without camelizing, the table name of the starting model could conflict with the
+  // snake-cased version of an association name. By camelizing the table that goes
+  // into the UsedNamespaces, we prevent this from happeing at the type level.
+  Camelized<ConcreteTableName>,
+  0,
+  null,
+  never,
+  AllowedNextArgValues
 >
 ///////////////////////////////
 // end: VARIADIC JOINS
@@ -215,6 +220,8 @@ type VariadicCheckThenRecurse<
   ConcreteTableName extends keyof Schema & AssociationTableNames<DB, Schema> & keyof DB,
   ConcreteArgs extends readonly unknown[],
   RecursionType extends RecursionTypes,
+  // see StrayConditionKeysGuard
+  ConditionKeysGuard,
   UsedNamespaces,
   Depth extends number,
   //
@@ -307,6 +314,7 @@ type VariadicCheckThenRecurse<
                 ConcreteTableName,
                 ConcreteArgs,
                 RecursionType,
+                ConditionKeysGuard,
                 UsedNamespaces,
                 Depth,
                 PreviousConcreteTableName,
@@ -327,6 +335,8 @@ type VariadicRecurse<
   ConcreteTableName extends keyof Schema & AssociationTableNames<DB, Schema> & keyof DB,
   ConcreteArgs extends readonly unknown[],
   RecursionType extends RecursionTypes,
+  // see StrayConditionKeysGuard
+  ConditionKeysGuard,
   UsedNamespaces,
   Depth extends number,
   //
@@ -475,7 +485,8 @@ type VariadicRecurse<
           NextTableName,
           CurrentRequiredOnClauseKeys,
           NextUsedNamespaces,
-          CurrentAssociationIsNonOptionalBelongsTo
+          CurrentAssociationIsNonOptionalBelongsTo,
+          ConditionKeysGuard
         >
       : RecursionType extends 'join'
         ? AllowedNextArgValuesForJoin<
@@ -485,7 +496,8 @@ type VariadicRecurse<
             JoinSafeAllowedAssociationNames,
             NextTableName,
             CurrentRequiredOnClauseKeys,
-            NextUsedNamespaces
+            NextUsedNamespaces,
+            ConditionKeysGuard
           >
         : never,
 > = Depth extends MAX_VARIADIC_DEPTH
@@ -497,6 +509,7 @@ type VariadicRecurse<
       NextTableName,
       ReadonlyTail<ConcreteArgs>,
       RecursionType,
+      ConditionKeysGuard,
       NextUsedNamespaces,
       Inc<Depth>,
       NextPreviousConcreteTableName,
@@ -540,12 +553,15 @@ type AllowedNextArgValuesForLeftJoinLoad<
   RequiredOnClauseKeysForThisAssociation,
   UsedNamespaces,
   IsNonOptionalBelongsTo,
+  // see StrayConditionKeysGuard
+  ConditionKeysGuard,
 > =
   | Exclude<AllowedNames, UsedNamespaces>
   | Exclude<AllowedNames, UsedNamespaces>[]
   | (IsNonOptionalBelongsTo extends true
       ? CannotConstrainRequiredBelongsTo
-      : JoinAndStatements<I, DB, Schema, TableForJoin, RequiredOnClauseKeysForThisAssociation>)
+      : JoinAndStatements<I, DB, Schema, TableForJoin, RequiredOnClauseKeysForThisAssociation> &
+          ConditionKeysGuard)
 
 type AllowedNextArgValuesForJoin<
   I extends Dream,
@@ -555,9 +571,12 @@ type AllowedNextArgValuesForJoin<
   TableForJoin extends keyof Schema & AssociationTableNames<DB, Schema> & keyof DB,
   RequiredOnClauseKeysForThisAssociation,
   UsedNamespaces,
+  // see StrayConditionKeysGuard
+  ConditionKeysGuard,
 > =
   | Exclude<AllowedNames, UsedNamespaces>
-  | JoinAndStatements<I, DB, Schema, TableForJoin, RequiredOnClauseKeysForThisAssociation>
+  | (JoinAndStatements<I, DB, Schema, TableForJoin, RequiredOnClauseKeysForThisAssociation> &
+      ConditionKeysGuard)
 
 export interface JoinedAssociation {
   table: string

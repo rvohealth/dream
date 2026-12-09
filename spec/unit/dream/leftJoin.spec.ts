@@ -109,6 +109,17 @@ context.skip('type tests', () => {
 
     // @ts-expect-error a condition accepts only and, andNot and andAny
     user.leftJoin('posts', { and: { body: 'hello' }, body: 'hello' }, 'comments')
+
+    // the same at the end of a chain of two associations
+    // @ts-expect-error a condition accepts only and, andNot and andAny
+    User.leftJoin('posts', 'comments', { and: { body: 'hello' }, body: 'hello' })
+
+    // @ts-expect-error a condition accepts only and, andNot and andAny
+    user.leftJoin('posts', 'comments', { and: { body: 'hello' }, body: 'hello' })
+
+    // allowed: the same condition without the stray key
+    User.leftJoin('posts', 'comments', { and: { body: 'hello' } })
+    user.leftJoin('posts', 'comments', { and: { body: 'hello' } })
   })
 
   context('in a transaction', () => {

@@ -85,6 +85,19 @@ context.skip('type tests', () => {
     User.query()
       // @ts-expect-error a condition accepts only and, andNot and andAny
       .leftJoinPreload('posts', { and: { body: 'hello' }, body: 'hello' }, 'comments')
+
+    // the same at the end of a chain of two and of three associations
+    User.query()
+      // @ts-expect-error a condition accepts only and, andNot and andAny
+      .leftJoinPreload('posts', 'comments', { and: { body: 'hello' }, body: 'hello' })
+
+    User.query()
+      // @ts-expect-error a condition accepts only and, andNot and andAny
+      .leftJoinPreload('balloons', 'user', 'posts', { and: { body: 'hello' }, body: 'hello' })
+
+    // allowed: the same conditions without the stray key
+    User.query().leftJoinPreload('posts', 'comments', { and: { body: 'hello' } })
+    User.query().leftJoinPreload('balloons', 'user', 'posts', { and: { body: 'hello' } })
   })
 
   it('forbids joining a polymorphic BelongsTo association, which raises at runtime', () => {
