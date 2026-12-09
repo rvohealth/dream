@@ -35,6 +35,7 @@ import findOrCreateBy from './dream/internal/findOrCreateBy.js'
 import findOrCreateLookupStatement from './dream/internal/findOrCreateLookupStatement.js'
 import {
   ensureUndestroyableModel,
+  restoreAndUpdateNewestSoftDeletedMatch,
   restoreNewestSoftDeletedMatch,
 } from './dream/internal/restoreSoftDeletedMatch.js'
 import type {
@@ -1717,7 +1718,9 @@ export default class Dream {
     attributes: FindablePropertiesForClass<T>,
     extraOpts: UpdateOrCreateByExtraOpts<T> = {}
   ): Promise<InstanceType<T>> {
-    const { skipHooks } = extraOpts
+    const { skipHooks, undestroy } = extraOpts
+
+    if (undestroy) ensureUndestroyableModel(this, 'createOrUpdateBy')
 
     try {
       return await this.create(
@@ -1732,17 +1735,30 @@ export default class Dream {
         const lookup = findOrCreateLookupStatement(this, attributes as UpdateablePropertiesForClass<T>)
         // where().first() rather than findBy: a value the database rejects is raised, never read as no match
         const existingRecord = await this.where(lookup).first()
-        if (!existingRecord)
-          throw new CreateOrUpdateByFailedToCreateAndUpdate(
-            this,
-            await this.createOrFindFailureCause(err, lookup, extraOpts.with)
-          )
         const { with: attrs } = extraOpts
 
         if (existingRecord) {
           existingRecord.assignAttributes(attrs ?? {})
           return await saveDream(existingRecord, null, skipHooks ? { skipHooks } : undefined)
         }
+
+        if (undestroy) {
+          // opened after the insert failed in autocommit, so no savepoint is needed
+          const restoredRecord = await restoreAndUpdateNewestSoftDeletedMatch(
+            this,
+            null,
+            attributes as UpdateablePropertiesForClass<T>,
+            { with: attrs, skipHooks }
+          )
+          if (restoredRecord) return restoredRecord
+        }
+
+        throw new CreateOrUpdateByFailedToCreateAndUpdate(
+          this,
+          await this.createOrFindFailureCause(err, lookup, extraOpts.with, {
+            unreportedDefaultScopes: undestroy ? [SOFT_DELETE_SCOPE_NAME] : [],
+          })
+        )
       }
       throw err
     }

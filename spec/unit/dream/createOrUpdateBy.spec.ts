@@ -1,5 +1,12 @@
+import Query from '../../../src/dream/Query.js'
 import PostgresQueryDriver from '../../../src/dream/QueryDriver/Postgres.js'
+import CannotCallUndestroyOnANonSoftDeleteModel from '../../../src/errors/CannotCallUndestroyOnANonSoftDeleteModel.js'
 import CreateOrUpdateByFailedToCreateAndUpdate from '../../../src/errors/CreateOrUpdateByFailedToCreateAndUpdate.js'
+import ValidationError from '../../../src/errors/ValidationError.js'
+import ops from '../../../src/ops/index.js'
+import { DateTime } from '../../../src/utils/datetime/DateTime.js'
+import ApplicationModel from '../../../test-app/app/models/ApplicationModel.js'
+import Mylar from '../../../test-app/app/models/Balloon/Mylar.js'
 import Collar from '../../../test-app/app/models/Collar.js'
 import Composition from '../../../test-app/app/models/Composition.js'
 import Pet from '../../../test-app/app/models/Pet.js'
@@ -382,6 +389,232 @@ describe('Dream.createOrUpdateBy', () => {
       expect(user!.secret).toEqual('my secret')
       expect(typeof user!.getAttribute('encryptedSecret')).toEqual('string')
       expect(user!.getAttribute('encryptedSecret')).not.toEqual('my secret')
+    })
+  })
+
+  context('with undestroy: true', () => {
+    afterEach(() => {
+      vi.restoreAllMocks()
+    })
+
+    context('when the conflicting record is soft-deleted', () => {
+      let pet: Pet
+      let collar1: Collar
+      let collar2: Collar
+
+      beforeEach(async () => {
+        pet = await Pet.create({ name: 'Aster', species: 'dog', uniqueColumn: 'x' })
+        collar1 = await Collar.create({ pet, tagName: 'a' })
+        collar2 = await Collar.create({ pet, tagName: 'b' })
+        await pet.destroy()
+      })
+
+      it('restores it and applies with, without inserting a row', async () => {
+        const result = await Pet.createOrUpdateBy(
+          { uniqueColumn: 'x' },
+          { with: { species: 'cat' }, undestroy: true }
+        )
+
+        expect(result.id).toEqual(pet.id)
+        expect(result.deletedAt).toBeNull()
+        expect(result.species).toEqual('cat')
+
+        const reloaded = await Pet.findOrFail(pet.id)
+        expect(reloaded.deletedAt).toBeNull()
+        expect(reloaded.species).toEqual('cat')
+        expect(reloaded.name).toEqual('Aster')
+        expect(await Pet.removeDefaultScope('dream:SoftDelete').count()).toEqual(1)
+      })
+
+      it('restores its dependent: destroy associations', async () => {
+        await Pet.createOrUpdateBy({ uniqueColumn: 'x' }, { with: { species: 'cat' }, undestroy: true })
+        expect(await Collar.all()).toMatchDreamModels([collar1, collar2])
+      })
+
+      it('runs update hooks when saving with', async () => {
+        const result = await Pet.createOrUpdateBy(
+          { uniqueColumn: 'x' },
+          { with: { name: 'change me' }, undestroy: true }
+        )
+
+        expect(result.name).toEqual('changed by update hook')
+        expect((await Pet.findOrFail(pet.id)).name).toEqual('changed by update hook')
+      })
+
+      it('applies with without running hooks when skipHooks: true is passed', async () => {
+        const result = await Pet.createOrUpdateBy(
+          { uniqueColumn: 'x' },
+          { with: { name: 'change me' }, undestroy: true, skipHooks: true }
+        )
+
+        expect(result.id).toEqual(pet.id)
+        expect((await Pet.findOrFail(pet.id)).name).toEqual('change me')
+        expect(await Collar.count()).toEqual(2)
+      })
+
+      it('restores it running the before-update hooks only once when with is omitted', async () => {
+        const hookSpy = vi.spyOn(Pet.prototype, 'markRecordUpdated')
+
+        const result = await Pet.createOrUpdateBy({ uniqueColumn: 'x' }, { undestroy: true })
+
+        expect(result.id).toEqual(pet.id)
+        expect((await Pet.findOrFail(pet.id)).deletedAt).toBeNull()
+        expect(hookSpy).toHaveBeenCalledTimes(1)
+      })
+
+      context('and other soft-deleted records also match', () => {
+        let mostRecentlyDeletedPet: Pet
+        let lastCreatedPet: Pet
+
+        beforeEach(async () => {
+          mostRecentlyDeletedPet = await Pet.create({ name: 'Aster', species: 'cat', uniqueColumn: 'y' })
+          lastCreatedPet = await Pet.create({ name: 'Aster', species: 'frog' })
+          await mostRecentlyDeletedPet.destroy()
+          await lastCreatedPet.destroy()
+
+          // neither the lowest nor the highest primary key is the most recently deleted
+          const deletedAtById = [
+            [pet.id, DateTime.now().minus({ days: 3 })],
+            [mostRecentlyDeletedPet.id, DateTime.now().minus({ days: 1 })],
+            [lastCreatedPet.id, DateTime.now().minus({ days: 2 })],
+          ] as const
+          for (const [id, deletedAt] of deletedAtById) {
+            await Pet.removeDefaultScope('dream:SoftDelete')
+              .where({ id })
+              .update({ deletedAt }, { skipHooks: true })
+          }
+        })
+
+        it('restores and updates the most recently deleted one, leaving the others deleted', async () => {
+          // the insert collides on uniqueColumn 'y'; the lookup is by name, which all three share
+          const result = await Pet.createOrUpdateBy(
+            { name: 'Aster' },
+            { with: { uniqueColumn: 'y', species: 'dog' }, undestroy: true }
+          )
+
+          expect(result.id).toEqual(mostRecentlyDeletedPet.id)
+          expect(await Pet.all()).toMatchDreamModels([mostRecentlyDeletedPet])
+          expect((await Pet.findOrFail(mostRecentlyDeletedPet.id)).species).toEqual('dog')
+          expect(
+            await Pet.removeDefaultScope('dream:SoftDelete')
+              .where({ deletedAt: ops.not.equal(null) })
+              .pluck('id')
+          ).toEqual(expect.arrayContaining([pet.id, lastCreatedPet.id]))
+        })
+      })
+
+      context('without the option', () => {
+        it('throws naming the default scope "dream:SoftDelete", leaving the record deleted', async () => {
+          await expect(
+            Pet.createOrUpdateBy({ uniqueColumn: 'x' }, { with: { species: 'cat' } })
+          ).rejects.toThrow(/likely hidden by the default scope "dream:SoftDelete"/)
+
+          const stillDeleted = await Pet.removeDefaultScope('dream:SoftDelete').findOrFail(pet.id)
+          expect(stillDeleted.deletedAt).not.toBeNull()
+          expect(stillDeleted.species).toEqual('dog')
+        })
+      })
+    })
+
+    context('when saving with onto the restored record fails validation', () => {
+      it('raises ValidationError and leaves the record deleted', async () => {
+        const balloon = await Mylar.create({ color: 'red', volume: 10 })
+        await balloon.destroy()
+        // a stored value the model's validation refuses, written past validation, so the insert
+        // (which does not carry it) passes validation and collides, and the save after the restore fails
+        await Mylar.removeDefaultScope('dream:SoftDelete')
+          .where({ id: balloon.id })
+          .update({ volume: 500 }, { skipHooks: true })
+
+        await expect(
+          Mylar.createOrUpdateBy({ id: balloon.id }, { with: { color: 'blue' }, undestroy: true })
+        ).rejects.toThrow(ValidationError)
+
+        const stillDeleted = await Mylar.removeDefaultScope('dream:SoftDelete').findOrFail(balloon.id)
+        expect(stillDeleted.getAttribute('deletedAt')).not.toBeNull()
+        expect(stillDeleted.color).toEqual('red')
+        expect(await Mylar.removeDefaultScope('dream:SoftDelete').count()).toEqual(1)
+      })
+    })
+
+    context('when the insert does not collide', () => {
+      it('creates the record, even when a soft-deleted record matches the find attributes', async () => {
+        const deletedPet = await Pet.create({ name: 'Aster', species: 'dog' })
+        await deletedPet.destroy()
+
+        const result = await Pet.createOrUpdateBy(
+          { name: 'Aster' },
+          { with: { species: 'cat' }, undestroy: true }
+        )
+
+        expect(result.id).not.toEqual(deletedPet.id)
+        expect(result.species).toEqual('cat')
+        const stillDeleted = await Pet.removeDefaultScope('dream:SoftDelete').findOrFail(deletedPet.id)
+        expect(stillDeleted.deletedAt).not.toBeNull()
+      })
+    })
+
+    context('when the conflicting record is live', () => {
+      it('updates it without undestroying it, so a separately soft-deleted dependent stays deleted', async () => {
+        const pet = await Pet.create({ name: 'Aster', species: 'dog', uniqueColumn: 'x' })
+        const collar = await Collar.create({ pet, tagName: 'a' })
+        await collar.destroy()
+
+        const result = await Pet.createOrUpdateBy(
+          { uniqueColumn: 'x' },
+          { with: { species: 'cat' }, undestroy: true }
+        )
+
+        expect(result).toMatchDreamModel(pet)
+        expect((await Pet.findOrFail(pet.id)).species).toEqual('cat')
+        expect(await Collar.count()).toEqual(0)
+        expect(await Collar.removeDefaultScope('dream:SoftDelete').count()).toEqual(1)
+      })
+    })
+
+    context('when the conflicting record is hidden by another default scope', () => {
+      it('throws, naming that default scope but never "dream:SoftDelete"', async () => {
+        const pet = await Pet.create({ species: 'dog' })
+        const collar = await Collar.create({ pet, hidden: true })
+        await collar.destroy({ bypassAllDefaultScopes: true })
+
+        const promise = Collar.createOrUpdateBy({ id: collar.id }, { with: { pet }, undestroy: true })
+
+        await expect(promise).rejects.toThrow(CreateOrUpdateByFailedToCreateAndUpdate)
+        await expect(promise).rejects.toThrow(/likely hidden by the default scope "hideHiddenCollars"/)
+        await expect(promise).rejects.not.toThrow(/dream:SoftDelete/)
+        expect(await Collar.removeDefaultScope('hideHiddenCollars').find(collar.id)).toBeNull()
+      })
+
+      it('never names "dream:SoftDelete" among the possible causes', async () => {
+        vi.spyOn(PostgresQueryDriver, 'violatedUniqueIndexColumns').mockResolvedValue(null)
+        const pet = await Pet.create({ species: 'dog' })
+        const collar = await Collar.create({ pet, hidden: true })
+
+        const promise = Collar.createOrUpdateBy({ id: collar.id }, { with: { pet }, undestroy: true })
+
+        await expect(promise).rejects.toThrow(/Possible causes:/)
+        await expect(promise).rejects.toThrow(/hidden by the default scope "hideHiddenCollars"/)
+        await expect(promise).rejects.not.toThrow(/dream:SoftDelete/)
+      })
+    })
+
+    context('on a model that is not a SoftDelete model', () => {
+      it('raises CannotCallUndestroyOnANonSoftDeleteModel naming the method, before the insert', async () => {
+        const firstSpy = vi.spyOn(Query.prototype, 'first')
+        const transactionSpy = vi.spyOn(ApplicationModel, 'transaction')
+
+        const call = User.createOrUpdateBy(
+          { email: 'fred@frewd' },
+          { with: { password: 'howyadoin' }, undestroy: true }
+        )
+        await expect(call).rejects.toThrow(CannotCallUndestroyOnANonSoftDeleteModel)
+        await expect(call).rejects.toThrow('Cannot call "createOrUpdateBy" on a non-SoftDelete model')
+
+        expect(firstSpy).not.toHaveBeenCalled()
+        expect(transactionSpy).not.toHaveBeenCalled()
+        expect(await User.count()).toEqual(0)
+      })
     })
   })
 })
