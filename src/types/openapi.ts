@@ -71,13 +71,25 @@ export type OpenapiSchemaShorthandExpressionAllOf<Refs extends OpenapiShorthandR
     allOf: OpenapiSchemaBodyShorthand<Refs>[]
   }>
 
-export type OpenapiSchemaShorthandExpressionSerializerRef = {
+/**
+ * The limits on an array's elements, refused: part of every schema that is a
+ * reference, `allOf`, `anyOf` or `oneOf`. A limit is declared on an array schema,
+ * such as `{ type: 'array', items: { $serializable: Post }, maxItems: 3 }`,
+ * rather than beside a reference with `many: true`.
+ */
+type OpenapiSchemaNoArrayLimits = {
+  minItems?: never
+  maxItems?: never
+  uniqueItems?: never
+}
+
+export type OpenapiSchemaShorthandExpressionSerializerRef = OpenapiSchemaNoArrayLimits & {
   $serializer: DreamModelSerializerType | SimpleObjectSerializerType
   many?: boolean
   maybeNull?: boolean
 }
 
-export type OpenapiSchemaShorthandExpressionSerializableRef = {
+export type OpenapiSchemaShorthandExpressionSerializableRef = OpenapiSchemaNoArrayLimits & {
   $serializable: typeof Dream | ViewModelClass
   $serializableSerializerKey?: string
   key?: string
@@ -85,11 +97,11 @@ export type OpenapiSchemaShorthandExpressionSerializableRef = {
   maybeNull?: boolean
 }
 
-export type OpenapiSchemaExpressionRef = {
+export type OpenapiSchemaExpressionRef = OpenapiSchemaNoArrayLimits & {
   $ref: string
 }
 
-export type OpenapiSchemaExpressionRefSchemaShorthand = {
+export type OpenapiSchemaExpressionRefSchemaShorthand = OpenapiSchemaNoArrayLimits & {
   $schema: string
 }
 
@@ -121,13 +133,15 @@ export type OpenapiSchemaCommonFields<T> = T & {
 /**
  * The fields of a schema that is an `allOf`, `anyOf` or `oneOf`: the
  * combinator and the fields that describe it, but no `type` (see
- * `OpenapiSchemaCommonFields`).
+ * `OpenapiSchemaCommonFields`) and no array limits (see
+ * `OpenapiSchemaNoArrayLimits`).
  */
-export type OpenapiSchemaCombinatorFields<T> = T & {
-  description?: string
-  summary?: string
-  type?: never
-}
+export type OpenapiSchemaCombinatorFields<T> = T &
+  OpenapiSchemaNoArrayLimits & {
+    description?: string
+    summary?: string
+    type?: never
+  }
 
 export type OpenapiSchemaString = OpenapiSchemaCommonFields<{
   type: 'string' | ['string', 'null'] | ['null', 'string']

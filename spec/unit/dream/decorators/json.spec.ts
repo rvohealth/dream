@@ -934,6 +934,10 @@ describe('@deco.JSON', () => {
       deco.JSON({ type: 'object', maxItems: 3 })
       // @ts-expect-error only an array shape has maxItems
       deco.JSON({ anyOf: [{ type: 'integer[]' }], maxItems: 3 })
+      // @ts-expect-error only an array shape has minItems
+      deco.JSON({ allOf: [{ type: 'integer[]' }], minItems: 1 })
+      // @ts-expect-error only an array shape has uniqueItems
+      deco.JSON({ allOf: [{ type: 'integer[]' }], uniqueItems: true })
       // @ts-expect-error maxItems is a number
       deco.JSON({ type: 'integer[]', maxItems: '3' })
     })

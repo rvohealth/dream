@@ -411,6 +411,41 @@ describe('DreamSerializer#customAttribute', () => {
       })
     })
 
+    it.skip('an array of references accepts minItems, maxItems and uniqueItems, but a reference does not', () => {
+      const pet = Pet.new()
+
+      DreamSerializer(Pet, pet).customAttribute('users', () => [], {
+        openapi: {
+          type: 'array',
+          items: { $serializable: User },
+          minItems: 1,
+          maxItems: 3,
+          uniqueItems: true,
+        },
+      })
+
+      DreamSerializer(Pet, pet).customAttribute('users', () => [], {
+        // @ts-expect-error a reference has no maxItems, even one to many
+        openapi: { $serializable: User, many: true, maxItems: 3 },
+      })
+      DreamSerializer(Pet, pet).customAttribute('users', () => [], {
+        // @ts-expect-error a reference has no minItems, even one to many
+        openapi: { $serializer: UserSerializer, many: true, minItems: 1 },
+      })
+      DreamSerializer(Pet, pet).customAttribute('users', () => [], {
+        // @ts-expect-error a reference has no uniqueItems
+        openapi: { $ref: 'components/schemas/Users', uniqueItems: true },
+      })
+      DreamSerializer(Pet, pet).customAttribute('users', () => [], {
+        // @ts-expect-error a reference has no maxItems
+        openapi: { $schema: 'Users', maxItems: 3 },
+      })
+      DreamSerializer(Pet, pet).customAttribute('users', () => [], {
+        // @ts-expect-error a reference has no maxItems, at any depth
+        openapi: { type: 'object', properties: { users: { $serializable: User, many: true, maxItems: 3 } } },
+      })
+    })
+
     it.skip('a flattened serializer ref may be nullable but not a list', () => {
       const pet = Pet.new()
 

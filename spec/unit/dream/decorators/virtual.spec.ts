@@ -464,6 +464,8 @@ describe('@deco.Virtual', () => {
       deco.Virtual({ type: ['integer', 'null'], uniqueItems: true })
       // @ts-expect-error only an array shape has maxItems
       deco.Virtual({ type: 'object', maxItems: 3 })
+      // @ts-expect-error only an array shape has maxItems
+      deco.Virtual({ allOf: [{ type: 'string[]' }], maxItems: 3 })
     })
   })
 })
