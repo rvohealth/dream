@@ -1,30 +1,20 @@
 import Dream from '../../Dream.js'
-import {
-  DreamJSONDecoratedColumns,
-  DreamOrViewModelSerializerKey,
-  DreamVirtualColumns,
-  NonJsonDreamColumnNames,
-  ViewModel,
-  ViewModelClass,
-} from '../../types/dream.js'
+import { DreamJSONDecoratedColumns, DreamVirtualColumns, NonJsonDreamColumnNames } from '../../types/dream.js'
 import {
   AutomaticSerializerAttributeOptions,
   AutomaticSerializerAttributeOptionsForType,
   CustomAttributeOptions,
   DelegatedAttributeOptionsArgs,
-  HoldsOnlyArray,
-  HoldsOnlyOne,
   InternalAnyTypedSerializerAttribute,
   InternalAnyTypedSerializerCustomAttribute,
   InternalAnyTypedSerializerDelegatedAttribute,
   InternalAnyTypedSerializerRendersMany,
   InternalAnyTypedSerializerRendersOne,
-  MayBeAssociation,
   NonAutomaticSerializerAttributeOptionsWithPossibleDecimalRenderOption,
-  RendersOptionsArgs,
+  RendersManyArgs,
+  RendersOneArgs,
   SerializerAttributeOptionsForJSONDecoratedColumn,
   SerializerAttributeOptionsForVirtualColumn,
-  SerializerType,
 } from '../../types/serializer.js'
 import SerializerRenderer, { SerializerRendererOpts } from '../SerializerRenderer.js'
 
@@ -462,78 +452,13 @@ export default class DreamSerializerBuilder<
       : ProvidedAttributeName & keyof ActualDataType = ProvidedAttributeName extends undefined
       ? Exclude<keyof ActualDataType, DreamPropertiesToExclude>
       : ProvidedAttributeName & keyof ActualDataType,
-    //
+  >(...args: RendersOneArgs<ActualDataType, AttributeName>) {
+    const [name, options] = args as [name: any, options?: any]
 
-    AssociatedModelType = NonNullable<ActualDataType[AttributeName]>,
-    IsAssociation = MayBeAssociation<ActualDataType, AttributeName, AssociatedModelType>,
-    SerializerOptions = AssociatedModelType extends Dream
-      ? IsAssociation extends true
-        ?
-            | {
-                serializerKey?: DreamOrViewModelSerializerKey<AssociatedModelType>
-              }
-            | {
-                serializer?: SerializerType
-              }
-        : {
-            serializer: SerializerType
-          }
-      : AssociatedModelType extends ViewModel
-        ?
-            | {
-                viewModelClass: ViewModelClass
-                serializerKey?: DreamOrViewModelSerializerKey<AssociatedModelType>
-              }
-            | {
-                serializer: SerializerType
-              }
-        : {
-            serializer: SerializerType
-          },
-    BaseOptions = {
-      /**
-       * Rename the association key in the serialized output.
-       */
-      as?: string
-
-      /**
-       * If `true`, the rendered association's attributes are merged directly into
-       * the parent object instead of being nested under the association key. A key
-       * the parent shares with the association takes the value of whichever is
-       * declared later, or keeps the earlier value when the later declaration leaves
-       * it unrendered, and each key its serializer requires renders, as `null`
-       * wherever the association does not supply it. See the `flatten` option of
-       * `rendersOne`.
-       */
-      flatten?: boolean
-
-      /**
-       * If `true`, the association is treated as nullable in the OpenAPI spec,
-       * allowing `null` when the association doesn't resolve. By default,
-       * `rendersOne` expects the association to be present. Set this to `true`
-       * for associations that may not exist, such as passthrough-conditional
-       * HasOne associations.
-       *
-       * ```ts
-       * .rendersOne('currentUserFavorite', { optional: true })
-       * ```
-       */
-      optional?: boolean
-    },
-  >(
-    name: HoldsOnlyArray<ActualDataType[AttributeName]> extends true
-      ? 'rendersOne renders a single value: render an array with rendersMany, or something computed from it with a view model (viewModelClass), preloading the association separately'
-      : AttributeName,
-    ...options: RendersOptionsArgs<
-      IsAssociation,
-      HoldsOnlyArray<ActualDataType[AttributeName]>,
-      BaseOptions & SerializerOptions
-    >
-  ) {
     this.attributes.push({
       type: 'rendersOne',
-      name: name as any,
-      options: (options[0] as any) ?? {},
+      name,
+      options: options ?? {},
     })
 
     return this
@@ -602,55 +527,13 @@ export default class DreamSerializerBuilder<
       : ProvidedAttributeName & keyof ActualDataType = ProvidedAttributeName extends undefined
       ? Exclude<keyof ActualDataType, DreamPropertiesToExclude>
       : ProvidedAttributeName & keyof ActualDataType,
-    //
+  >(...args: RendersManyArgs<ActualDataType, AttributeName>) {
+    const [name, options] = args as [name: any, options?: any]
 
-    AssociatedModelType = NonNullable<ActualDataType[AttributeName]> extends (Dream | ViewModel)[]
-      ? NonNullable<ActualDataType[AttributeName]> extends (infer U)[]
-        ? U
-        : object
-      : object,
-    IsAssociation = MayBeAssociation<ActualDataType, AttributeName, AssociatedModelType>,
-    SerializerOptions = AssociatedModelType extends Dream
-      ? IsAssociation extends true
-        ?
-            | {
-                serializerKey?: DreamOrViewModelSerializerKey<AssociatedModelType>
-              }
-            | {
-                serializer?: SerializerType
-              }
-        : {
-            serializer: SerializerType
-          }
-      : AssociatedModelType extends ViewModel
-        ?
-            | {
-                viewModelClass: ViewModelClass
-                serializerKey?: DreamOrViewModelSerializerKey<AssociatedModelType>
-              }
-            | {
-                serializer: SerializerType
-              }
-        : {
-            serializer: SerializerType
-          },
-    BaseOptions = {
-      as?: string
-    },
-  >(
-    name: HoldsOnlyOne<ActualDataType[AttributeName]> extends true
-      ? 'rendersMany renders an array: render a single value with rendersOne'
-      : AttributeName,
-    ...options: RendersOptionsArgs<
-      IsAssociation,
-      HoldsOnlyOne<ActualDataType[AttributeName]>,
-      BaseOptions & SerializerOptions
-    >
-  ) {
     this.attributes.push({
       type: 'rendersMany',
-      name: name as any,
-      options: (options[0] as any) ?? {},
+      name,
+      options: options ?? {},
     })
 
     return this

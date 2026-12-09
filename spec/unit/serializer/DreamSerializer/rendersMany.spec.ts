@@ -6,6 +6,7 @@ import ObjectSerializer from '../../../../src/serializer/ObjectSerializer.js'
 import { DreamColumn } from '../../../../src/types/dream.js'
 import CalendarDate from '../../../../src/utils/datetime/CalendarDate.js'
 import ApplicationModel from '../../../../test-app/app/models/ApplicationModel.js'
+import Balloon from '../../../../test-app/app/models/Balloon.js'
 import Mylar from '../../../../test-app/app/models/Balloon/Mylar.js'
 import Collar from '../../../../test-app/app/models/Collar.js'
 import Pet from '../../../../test-app/app/models/Pet.js'
@@ -464,6 +465,56 @@ describe('DreamSerializer#rendersMany', () => {
       eitherTableSerializer.rendersMany('owners')
     })
 
+    it.skip('allows an association without a serializer when only the model type argument is given', () => {
+      class ModelWithoutTable extends ApplicationModel {
+        public pets: Pet[]
+        public name: string
+      }
+
+      const serializer = DreamSerializer(User, User.new())
+
+      serializer.rendersMany<User>('pets')
+      serializer.rendersMany<User>('pets', { serializerKey: 'summary' })
+      serializer.rendersMany<User>('pets', { as: 'animals' })
+      serializer.rendersMany<User>('pets', { serializer: (data: Pet) => DreamSerializer(Pet, data) })
+      serializer.rendersMany<{ pets: Pet[]; name: string }>('pets')
+      DreamSerializer(Balloon, null as Balloon | null).rendersMany<Balloon>('heartRatings')
+      DreamSerializer(ModelWithoutTable, ModelWithoutTable.new()).rendersMany<ModelWithoutTable>('pets')
+
+      // @ts-expect-error this is a type test to ensure that invalid args raise
+      serializer.rendersMany<User>('pets', { as: 'abc', invalidArg: 123 })
+      // @ts-expect-error the associated model has no serializer by that key
+      serializer.rendersMany<User>('pets', { serializerKey: 'invalidKey' })
+    })
+
+    it.skip('requires a serializer for a property that is not an association when only the model type argument is given', () => {
+      class PetWithOwners extends ApplicationModel {
+        public override get table() {
+          return 'pets' as const
+        }
+
+        public collars: Collar[]
+        public owners: User[]
+        public ownerViewModels: UserViewModel[]
+      }
+
+      const serializer = DreamSerializer(PetWithOwners, PetWithOwners.new())
+      const OwnerSerializer = (data: User) => DreamSerializer(User, data)
+
+      // @ts-expect-error the options are required
+      serializer.rendersMany<PetWithOwners>('owners')
+      // @ts-expect-error `serializer` is required
+      serializer.rendersMany<PetWithOwners>('owners', {})
+      // @ts-expect-error `serializer` is required
+      serializer.rendersMany<PetWithOwners>('owners', { serializerKey: 'summary' })
+      // @ts-expect-error the options are required
+      serializer.rendersMany<PetWithOwners>('ownerViewModels')
+
+      serializer.rendersMany<PetWithOwners>('collars')
+      serializer.rendersMany<PetWithOwners>('owners', { serializer: OwnerSerializer })
+      serializer.rendersMany<PetWithOwners>('ownerViewModels', { viewModelClass: UserViewModel })
+    })
+
     it.skip('allows an association of either of two models that share a table without a serializer', () => {
       class OtherPet extends ApplicationModel {
         public override get table() {
@@ -525,6 +576,18 @@ describe('DreamSerializer#rendersMany', () => {
         'rendersMany renders an array: render a single value with rendersOne',
       ]
       return message
+    })
+
+    it.skip('refuses a property typed as a single value when only the model type argument is given', () => {
+      const serializer = DreamSerializer(Pet, Pet.new())
+      const ValueSerializer = (data: any) => ObjectSerializer(data)
+
+      // @ts-expect-error a BelongsTo holds a single model
+      serializer.rendersMany<Pet>('user')
+      // @ts-expect-error a BelongsTo holds a single model
+      serializer.rendersMany<Pet>('user', { serializer: ValueSerializer })
+      // @ts-expect-error a string is a single value
+      serializer.rendersMany<Pet>('name', { serializer: ValueSerializer })
     })
 
     it.skip('allows a property whose type admits an array', () => {

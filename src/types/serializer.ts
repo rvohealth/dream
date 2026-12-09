@@ -4,10 +4,12 @@ import DreamSerializerBuilder from '../serializer/builders/DreamSerializerBuilde
 import ObjectSerializerBuilder from '../serializer/builders/ObjectSerializerBuilder.js'
 import {
   DreamJSONDecoratedColumns,
+  DreamOrViewModelSerializerKey,
   DreamSerializable,
   DreamSerializableArray,
   DreamVirtualColumns,
   NonJsonDreamColumnNames,
+  ViewModel,
   ViewModelClass,
 } from './dream.js'
 import { OpenapiDescription, OpenapiSchemaBodyShorthand, OpenapiShorthandPrimitiveTypes } from './openapi.js'
@@ -211,7 +213,7 @@ type DelegatedAttributeOptions<AssociatedModelType, TargetAttributeName> = Assoc
  * and those of a hand-written data type not at all, so there any property holding a model may
  * be one.
  */
-export type MayBeAssociation<DataType, AttributeName, AssociatedModelType> = [DataType] extends [Dream]
+type MayBeAssociation<DataType, AttributeName, AssociatedModelType> = [DataType] extends [Dream]
   ? string extends DataType['table']
     ? HoldsModel<AssociatedModelType>
     : [AttributeName] extends [AssociationNamesOfTables<DataType['schema'], DataType['table']>]
@@ -232,16 +234,14 @@ type AssociationNamesOfTables<Schema, TableName> = TableName extends keyof Schem
  * `rendersOne` cannot render it. A type that admits a single value too, such as `any`, `object`
  * or `Pet | Pet[]`, does not.
  */
-export type HoldsOnlyArray<PropertyType> = [OneOrMany<NonNullable<PropertyType>>] extends ['many']
-  ? true
-  : false
+type HoldsOnlyArray<PropertyType> = [OneOrMany<NonNullable<PropertyType>>] extends ['many'] ? true : false
 
 /**
  * Whether a property's type holds a single value in every case, as a `BelongsTo` and a `HasOne`
  * do, so that `rendersMany` cannot render it. A type that admits an array too, such as `any`,
  * `object` or `Pet | Pet[]`, does not.
  */
-export type HoldsOnlyOne<PropertyType> = [OneOrMany<NonNullable<PropertyType>>] extends ['one'] ? true : false
+type HoldsOnlyOne<PropertyType> = [OneOrMany<NonNullable<PropertyType>>] extends ['one'] ? true : false
 
 // distributes over the members of a union, so one that holds both resolves to both
 type OneOrMany<PropertyType> = [PropertyType] extends [never]
@@ -253,16 +253,104 @@ type OneOrMany<PropertyType> = [PropertyType] extends [never]
       : 'one'
 
 /**
- * The options argument of `DreamSerializer#rendersOne` and `DreamSerializer#rendersMany`, which
- * may be left out only for a property that may be an association. For one the method cannot
- * render whatever its options, it may be left out too, so that the compile error is the one on
- * the property's name.
+ * The arguments of `DreamSerializer#rendersOne`: a union with one `[name, options]` for each
+ * property `AttributeName` names, except one that holds only arrays. When a call gives only the
+ * model type argument, `AttributeName` is every property of the model, and the union is what
+ * holds the call to the options of the property it names.
  */
-export type RendersOptionsArgs<IsAssociation, IsWrongMethod, Options> = true extends
-  | IsAssociation
-  | IsWrongMethod
-  ? [options?: Options | undefined]
-  : [options: Options]
+export type RendersOneArgs<DataType, AttributeName extends keyof DataType> = ArgsOrMessage<
+  AttributeName extends unknown
+    ? HoldsOnlyArray<DataType[AttributeName]> extends true
+      ? never
+      : RendersArgs<DataType, AttributeName, NonNullable<DataType[AttributeName]>, RendersOneOptions>
+    : never,
+  'rendersOne renders a single value: render an array with rendersMany, or something computed from it with a view model (viewModelClass), preloading the association separately'
+>
+
+/**
+ * The arguments of `DreamSerializer#rendersMany`: like `RendersOneArgs`, a union with one
+ * `[name, options]` for each property `AttributeName` names, except one that holds only a single
+ * value.
+ */
+export type RendersManyArgs<DataType, AttributeName extends keyof DataType> = ArgsOrMessage<
+  AttributeName extends unknown
+    ? HoldsOnlyOne<DataType[AttributeName]> extends true
+      ? never
+      : RendersArgs<DataType, AttributeName, ElementModel<DataType[AttributeName]>, RendersManyOptions>
+    : never,
+  'rendersMany renders an array: render a single value with rendersOne'
+>
+
+// when the method can render none of the properties named, the message takes the place of the
+// name, so that the compile error is the one on the name and says what is wrong with the property
+type ArgsOrMessage<Args, Message> = [Args] extends [never] ? [name: Message, options?: unknown] : Args
+
+type ElementModel<PropertyType> =
+  NonNullable<PropertyType> extends (Dream | ViewModel)[]
+    ? NonNullable<PropertyType> extends (infer U)[]
+      ? U
+      : object
+    : object
+
+// the options may be left out only for a property that may be an association
+type RendersArgs<DataType, AttributeName, AssociatedModelType, BaseOptions> =
+  MayBeAssociation<DataType, AttributeName, AssociatedModelType> extends true
+    ? [
+        name: AttributeName,
+        options?: (BaseOptions & SerializerOptions<AssociatedModelType, true>) | undefined,
+      ]
+    : [name: AttributeName, options: BaseOptions & SerializerOptions<AssociatedModelType, false>]
+
+type SerializerOptions<AssociatedModelType, IsAssociation> = AssociatedModelType extends Dream
+  ? IsAssociation extends true
+    ? { serializerKey?: DreamOrViewModelSerializerKey<AssociatedModelType> } | { serializer?: SerializerType }
+    : { serializer: SerializerType }
+  : AssociatedModelType extends ViewModel
+    ?
+        | {
+            viewModelClass: ViewModelClass
+            serializerKey?: DreamOrViewModelSerializerKey<AssociatedModelType>
+          }
+        | { serializer: SerializerType }
+    : { serializer: SerializerType }
+
+interface RendersOneOptions {
+  /**
+   * Rename the association key in the serialized output.
+   */
+  as?: string
+
+  /**
+   * If `true`, the rendered association's attributes are merged directly into
+   * the parent object instead of being nested under the association key. A key
+   * the parent shares with the association takes the value of whichever is
+   * declared later, or keeps the earlier value when the later declaration leaves
+   * it unrendered, and each key its serializer requires renders, as `null`
+   * wherever the association does not supply it. See the `flatten` option of
+   * `rendersOne`.
+   */
+  flatten?: boolean
+
+  /**
+   * If `true`, the association is treated as nullable in the OpenAPI spec,
+   * allowing `null` when the association doesn't resolve. By default,
+   * `rendersOne` expects the association to be present. Set this to `true`
+   * for associations that may not exist, such as passthrough-conditional
+   * HasOne associations.
+   *
+   * ```ts
+   * .rendersOne('currentUserFavorite', { optional: true })
+   * ```
+   */
+  optional?: boolean
+}
+
+interface RendersManyOptions {
+  /**
+   * Rename the association key in the serialized output.
+   */
+  as?: string
+}
 
 type CustomAttributeOpenapi = OpenapiSchemaBodyShorthand | OpenapiShorthandPrimitiveTypes
 
