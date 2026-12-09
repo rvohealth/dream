@@ -96,8 +96,13 @@ export async function restoreNewestSoftDeletedMatch<T extends typeof Dream>(
  * The lookup, the restore and the save run in one transaction, so a save that
  * fails (a validation error, a hook that throws) undoes the restore. When a
  * transaction is passed, they run inside it, and undoing the restore is the
- * caller's: a caller who catches a validation or hook error and commits keeps
- * the record restored without `with`, while a database-raised error aborts the
+ * caller's. A caller who catches an error and commits keeps the record
+ * restored without `with` after a validation error or an error thrown by a
+ * before-save or before-update hook in the `with` save, and restored with
+ * `with` after an error thrown by an after-save or after-update hook in that
+ * save, since those run after the UPDATE. In the restore itself, a throwing
+ * before-update hook leaves the record deleted and a throwing after-update
+ * hook leaves it restored without `with`. A database-raised error aborts the
  * caller's transaction on Postgres, so nothing commits. Otherwise they run in a transaction of their own,
  * which is run again if it is undone by a concurrent writer, as a standalone
  * undestroy is (see `withConcurrentWriterRetry`); each run looks the record up

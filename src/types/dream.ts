@@ -834,9 +834,15 @@ export interface UpdateOrCreateByExtraOpts<T extends typeof Dream> {
    * When several soft-deleted records match, the most recently deleted is
    * restored. The restore and the save happen together: if the save fails,
    * the record stays deleted. Within `txn.updateOrCreateBy` they run in the
-   * caller's transaction, so a caller who catches a validation error or an
-   * error thrown by a hook and commits keeps the record restored without
-   * `with`. An error raised by the database (for example, a violated NOT NULL,
+   * caller's transaction, so what a caller who catches an error and commits
+   * keeps depends on where it was thrown. A validation error, or an error
+   * thrown by a before-save or before-update hook while `with` is saved, comes
+   * before `with` is written, so the record stays restored without `with`; an
+   * error thrown by an after-save or after-update hook while `with` is saved
+   * comes after it is written, so the record keeps `with` too. The restore runs
+   * the update hooks before `with` is saved: a before-update hook that throws
+   * there leaves the record deleted, and an after-update hook that throws there
+   * leaves it restored without `with`. An error raised by the database (for example, a violated NOT NULL,
    * check or unique constraint) is different on Postgres: it aborts the
    * caller's transaction, so the transaction cannot commit and the record
    * stays deleted. The restore runs the model's update
