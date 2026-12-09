@@ -11,6 +11,7 @@
   - Any name of 62 bytes or more, including a 62-byte name that worked as long as specs ran one at a time. The limit is in bytes, so an accented letter counts as two or more.
   - A 61-byte name when `parallelTests` (`DREAM_PARALLEL_TESTS` in a generated app) is 5 or more, and a 60-byte name when it is 49 or more, since the longer suffixes collide too.
   - For `db:drop` in the test environment, only a name over 63 bytes, which Postgres may have shortened to the name of another database. The databases of a 62- or 63-byte name can still be dropped: run `db:drop` before changing the name. `db:reset` with such a name drops them and then stops at `db:create`.
+- **The compile error for `cursorPaginate` after `limit`, `offset` or `leftJoinPreload` now names `cursorPaginate`.** It said "scrollPaginate is incompatible with limit, offset, and leftJoinPreload". The same calls are refused as before.
 
 ## 2.47.0
 

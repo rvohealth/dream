@@ -2738,7 +2738,7 @@ export default class Query<
       ? this
       : this.order({ [this.namespacedPrimaryKey as any]: 'asc' } as any)
 
-    return await query.cursorPaginate(opts)
+    return await query.cursorPaginate(opts as any)
   }
 
   /**
@@ -2818,7 +2818,7 @@ export default class Query<
   >(
     this: Q,
     opts: Incompatible extends true
-      ? 'scrollPaginate is incompatible with limit, offset, and leftJoinPreload'[]
+      ? 'cursorPaginate is incompatible with limit, offset, and leftJoinPreload'[]
       : CursorPaginatedDreamQueryOptions
   ): Promise<CursorPaginatedDreamQueryResult<DreamInstance>> {
     const options = opts as CursorPaginatedDreamQueryOptions
