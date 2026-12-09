@@ -1596,8 +1596,8 @@ export default class Dream {
    * The lookup applies the model's default scopes, so a conflicting
    * record they hide (for example, a soft-deleted one under a plain
    * unique index) is never returned, unless `undestroy: true` is passed,
-   * in which case a soft-deleted conflicting record is restored and
-   * returned. When nothing is found, `CreateOrFindByFailedToCreateAndFind`
+   * in which case the most recently soft-deleted record matching the find
+   * attributes is restored and returned. When nothing is found, `CreateOrFindByFailedToCreateAndFind`
    * is thrown. When the database
    * identifies the violated unique index (Postgres does, unless it is an
    * expression or partial index), its message names the `createWith`
@@ -1703,8 +1703,8 @@ export default class Dream {
    * The lookup applies the model's default scopes, so a conflicting
    * record they hide (for example, a soft-deleted one under a plain
    * unique index) is never updated, unless `undestroy: true` is passed,
-   * in which case a soft-deleted conflicting record is restored and
-   * updated. When nothing is found, `CreateOrUpdateByFailedToCreateAndUpdate`
+   * in which case the most recently soft-deleted record matching the find
+   * attributes is restored and updated. When nothing is found, `CreateOrUpdateByFailedToCreateAndUpdate`
    * is thrown. When the database
    * identifies the violated unique index (Postgres does, unless it is an
    * expression or partial index), its message names the `with`
