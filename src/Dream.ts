@@ -1595,15 +1595,18 @@ export default class Dream {
    *
    * The lookup applies the model's default scopes, so a conflicting
    * record they hide (for example, a soft-deleted one under a plain
-   * unique index) is never returned. When the lookup finds nothing,
-   * `CreateOrFindByFailedToCreateAndFind` is thrown. When the database
+   * unique index) is never returned, unless `undestroy: true` is passed,
+   * in which case a soft-deleted conflicting record is restored and
+   * returned. When nothing is found, `CreateOrFindByFailedToCreateAndFind`
+   * is thrown. When the database
    * identifies the violated unique index (Postgres does, unless it is an
    * expression or partial index), its message names the `createWith`
    * attributes that index covers as the likely cause, unless the index
    * also covers every find attribute. When the index covers only find
    * attributes, or every find attribute, and the record is found with the
    * model's default scopes removed, the message names the default scope
-   * likely hiding it. Otherwise it lists the possible causes.
+   * likely hiding it (never `dream:SoftDelete` when `undestroy: true` is
+   * passed). Otherwise it lists the possible causes.
    *
    * ```ts
    * const logEntry = await LogEntry.createOrFindBy({ externalId }, { createWith: params })
@@ -1613,6 +1616,7 @@ export default class Dream {
    * @param extraOpts - Additional options
    * @param extraOpts.createWith - additional attributes to persist when creating, but not used for finding
    * @param extraOpts.skipHooks - if true, will skip applying model hooks. Defaults to false
+   * @param extraOpts.undestroy - if true, restores and returns a soft-deleted matching record when no live record matches, without applying createWith. Defaults to false
    * @returns A dream instance
    */
   public static async createOrFindBy<T extends typeof Dream>(
@@ -1673,6 +1677,7 @@ export default class Dream {
    * @param extraOpts - Additional options
    * @param extraOpts.with - additional attributes to persist when updating and creating, but not used for finding
    * @param extraOpts.skipHooks - if true, will skip applying model hooks. Defaults to false
+   * @param extraOpts.undestroy - if true, restores a soft-deleted matching record and saves `with` onto it when no live record matches. Defaults to false
    * @returns A dream instance
    */
   public static async updateOrCreateBy<T extends typeof Dream>(
@@ -1697,20 +1702,24 @@ export default class Dream {
    *
    * The lookup applies the model's default scopes, so a conflicting
    * record they hide (for example, a soft-deleted one under a plain
-   * unique index) is never updated. When the lookup finds nothing,
-   * `CreateOrUpdateByFailedToCreateAndUpdate` is thrown. When the database
+   * unique index) is never updated, unless `undestroy: true` is passed,
+   * in which case a soft-deleted conflicting record is restored and
+   * updated. When nothing is found, `CreateOrUpdateByFailedToCreateAndUpdate`
+   * is thrown. When the database
    * identifies the violated unique index (Postgres does, unless it is an
    * expression or partial index), its message names the `with`
    * attributes that index covers as the likely cause, unless the index
    * also covers every find attribute. When the index covers only find
    * attributes, or every find attribute, and the record is found with the
    * model's default scopes removed, the message names the default scope
-   * likely hiding it. Otherwise it lists the possible causes.
+   * likely hiding it (never `dream:SoftDelete` when `undestroy: true` is
+   * passed). Otherwise it lists the possible causes.
    *
    * @param attributes - The base attributes for finding which record to update, also used when creating
    * @param extraOpts - Additional options
    * @param extraOpts.with - additional attributes to persist when updating and creating, but not used for finding
    * @param extraOpts.skipHooks - if true, will skip applying model hooks. Defaults to false
+   * @param extraOpts.undestroy - if true, restores a soft-deleted matching record and saves `with` onto it when no live record matches. Defaults to false
    * @returns A dream instance
    */
   public static async createOrUpdateBy<T extends typeof Dream>(
@@ -2175,6 +2184,7 @@ export default class Dream {
    * @param extraOpts - Additional options
    * @param extraOpts.createWith - additional attributes to persist when creating, but not used for finding
    * @param extraOpts.skipHooks - if true, will skip applying model hooks. Defaults to false
+   * @param extraOpts.undestroy - if true, restores and returns a soft-deleted matching record when no live record matches, without applying createWith. Defaults to false
    * @returns A dream instance
    */
   public static async findOrCreateBy<T extends typeof Dream>(

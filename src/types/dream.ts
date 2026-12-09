@@ -799,8 +799,15 @@ export interface CreateOrFindByExtraOpts<T extends typeof Dream> {
    * findOrCreateBy, instead of creating a record; for createOrFindBy, only
    * when the insert collides with an existing record. When several
    * soft-deleted records match, the most recently deleted is restored.
-   * `createWith` is not applied to a restored record. Throws on a model that is
-   * not a SoftDelete model. Defaults to `false`.
+   * `createWith` is not applied to a restored record. The restore runs the
+   * model's update hooks, as `undestroy()` does, unless `skipHooks` is set.
+   *
+   * Under a partial unique index that leaves soft-deleted records out (for
+   * example, `WHERE deleted_at IS NULL`), createOrFindBy's insert does not
+   * collide, so it creates a record and restores nothing.
+   *
+   * Throws on a model that is not a SoftDelete model, before running any
+   * query. Defaults to `false`.
    */
   undestroy?: boolean
 }
@@ -828,8 +835,15 @@ export interface UpdateOrCreateByExtraOpts<T extends typeof Dream> {
    * restored. The restore and the save happen together: if the save fails,
    * the record stays deleted. Within `txn.updateOrCreateBy` they run in the
    * caller's transaction, so a caller who catches the error and commits keeps
-   * the record restored without `with`. Throws on a model that is not a
-   * SoftDelete model. Defaults to `false`.
+   * the record restored without `with`. The restore runs the model's update
+   * hooks, as `undestroy()` does, unless `skipHooks` is set.
+   *
+   * Under a partial unique index that leaves soft-deleted records out (for
+   * example, `WHERE deleted_at IS NULL`), createOrUpdateBy's insert does not
+   * collide, so it creates a record and restores nothing.
+   *
+   * Throws on a model that is not a SoftDelete model, before running any
+   * query. Defaults to `false`.
    */
   undestroy?: boolean
 }
