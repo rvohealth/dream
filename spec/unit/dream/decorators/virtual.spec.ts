@@ -443,4 +443,29 @@ describe('@deco.Virtual', () => {
       )
     })
   })
+
+  // type tests are all intentionally skipped. Instead, add @ts-expect-error
+  // comments, which will become invalid if the type errors stop raising
+  context('type tests', () => {
+    it.skip('accepts minItems, maxItems and uniqueItems on every array form, and on no other shape', () => {
+      const deco = new Decorators<typeof User>()
+
+      deco.Virtual({ type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 3, uniqueItems: true })
+      deco.Virtual({ type: ['array', 'null'], items: { type: 'string' }, maxItems: 3 })
+      deco.Virtual({ type: 'string[]', minItems: 1, maxItems: 3, uniqueItems: true })
+      deco.Virtual({ type: ['string[]', 'null'], maxItems: 3 })
+      deco.Virtual({ type: 'object', properties: { tags: { type: 'string[]', maxItems: 3 } } })
+
+      // @ts-expect-error only an array shape has maxItems
+      deco.Virtual({ type: 'string', maxItems: 3 })
+      // @ts-expect-error only an array shape has minItems
+      deco.Virtual({ type: 'date', minItems: 1 })
+      // @ts-expect-error only an array shape has uniqueItems
+      deco.Virtual({ type: ['integer', 'null'], uniqueItems: true })
+      // @ts-expect-error only an array shape has maxItems
+      deco.Virtual({ type: 'object', maxItems: 3 })
+      // @ts-expect-error only an array shape has maxItems
+      deco.Virtual({ allOf: [{ type: 'string[]' }], maxItems: 3 })
+    })
+  })
 })

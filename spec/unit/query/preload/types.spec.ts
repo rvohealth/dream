@@ -1,3 +1,4 @@
+import Query from '../../../../src/dream/Query.js'
 import ApplicationModel from '../../../../test-app/app/models/ApplicationModel.js'
 import BalloonSpotter from '../../../../test-app/app/models/BalloonSpotter.js'
 import Post from '../../../../test-app/app/models/Post.js'
@@ -16,6 +17,39 @@ context.skip('type tests', () => {
         // @ts-expect-error intentionally passing invalid arg to test that type protection is working
         invalidArg: 123,
       },
+    })
+  })
+
+  it('rejects preload after leftJoinPreload', () => {
+    // @ts-expect-error preload is incompatible with leftJoinPreload
+    User.query().leftJoinPreload('posts').preload('balloons')
+  })
+
+  context('on a Query<User, any>', () => {
+    it('accepts preload after every method it is compatible with', () => {
+      const query: Query<User, any> = User.query()
+
+      query.preload('posts').preload('balloons')
+      query.where({ name: 'fred' }).preload('posts').where({ name: 'fred' }).preload('balloons')
+      query.preloadFor('default').preload('posts')
+      query.innerJoin('posts').preload('balloons')
+      query.leftJoin('posts').preload('balloons')
+      query.limit(1).preload('posts')
+      query.offset(1).preload('posts')
+    })
+
+    it('rejects an unknown association on a second preload', () => {
+      const query: Query<User, any> = User.query()
+
+      // @ts-expect-error User has no association named invalid
+      query.preload('posts').preload('invalid')
+    })
+
+    it('rejects preload after leftJoinPreload', () => {
+      const query: Query<User, any> = User.query()
+
+      // @ts-expect-error preload is incompatible with leftJoinPreload
+      query.leftJoinPreload('posts').preload('balloons')
     })
   })
 

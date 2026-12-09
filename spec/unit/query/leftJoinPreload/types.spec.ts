@@ -1,3 +1,4 @@
+import Query from '../../../../src/dream/Query.js'
 import ApplicationModel from '../../../../test-app/app/models/ApplicationModel.js'
 import BalloonSpotter from '../../../../test-app/app/models/BalloonSpotter.js'
 import Rating from '../../../../test-app/app/models/Rating.js'
@@ -15,6 +16,47 @@ context.skip('type tests', () => {
         // @ts-expect-error intentionally passing invalid arg to test that type protection is working
         invalidArg: 123,
       },
+    })
+  })
+
+  it('rejects leftJoinPreload after preload, preloadFor, limit or offset', () => {
+    // @ts-expect-error leftJoinPreload is incompatible with preload
+    User.query().preload('posts').leftJoinPreload('balloons')
+    // @ts-expect-error leftJoinPreload is incompatible with preloadFor
+    User.query().preloadFor('default').leftJoinPreload('posts')
+    // @ts-expect-error leftJoinPreload is incompatible with limit
+    User.query().limit(1).leftJoinPreload('posts')
+    // @ts-expect-error leftJoinPreload is incompatible with offset
+    User.query().offset(1).leftJoinPreload('posts')
+  })
+
+  context('on a Query<User, any>', () => {
+    it('accepts leftJoinPreload after every method it is compatible with', () => {
+      const query: Query<User, any> = User.query()
+
+      query.leftJoinPreload('posts').leftJoinPreload('balloons')
+      query.innerJoin('posts').leftJoinPreload('balloons')
+      query.leftJoin('posts').leftJoinPreload('balloons')
+    })
+
+    it('rejects an unknown association on a second leftJoinPreload', () => {
+      const query: Query<User, any> = User.query()
+
+      // @ts-expect-error User has no association named invalid
+      query.leftJoinPreload('posts').leftJoinPreload('invalid')
+    })
+
+    it('rejects leftJoinPreload after preload, preloadFor, limit or offset', () => {
+      const query: Query<User, any> = User.query()
+
+      // @ts-expect-error leftJoinPreload is incompatible with preload
+      query.preload('posts').leftJoinPreload('balloons')
+      // @ts-expect-error leftJoinPreload is incompatible with preloadFor
+      query.preloadFor('default').leftJoinPreload('posts')
+      // @ts-expect-error leftJoinPreload is incompatible with limit
+      query.limit(1).leftJoinPreload('posts')
+      // @ts-expect-error leftJoinPreload is incompatible with offset
+      query.offset(1).leftJoinPreload('posts')
     })
   })
 

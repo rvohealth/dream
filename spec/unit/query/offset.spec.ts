@@ -1,3 +1,4 @@
+import Query from '../../../src/dream/Query.js'
 import ops from '../../../src/ops/index.js'
 import Composition from '../../../test-app/app/models/Composition.js'
 import CompositionAsset from '../../../test-app/app/models/CompositionAsset.js'
@@ -72,6 +73,34 @@ describe('Query#offset', () => {
         const results = await user.associationQuery('compositionAssets').limit(1).offset(1).all()
         expect(results).toMatchDreamModels([compositionAsset2])
       })
+    })
+  })
+})
+
+// type tests intentionally skipped, since they will fail on build instead.
+context.skip('type tests', () => {
+  it('rejects offset after leftJoinPreload', () => {
+    // @ts-expect-error offset is incompatible with leftJoinPreload
+    User.query().leftJoinPreload('posts').offset(1)
+  })
+
+  context('on a Query<User, any>', () => {
+    it('accepts offset after every method it is compatible with', () => {
+      const query: Query<User, any> = User.query()
+
+      query.limit(1).offset(1)
+      query.offset(1).offset(2)
+      query.preload('posts').offset(1)
+      query.preloadFor('default').offset(1)
+      query.innerJoin('posts').offset(1)
+      query.leftJoin('posts').offset(1)
+    })
+
+    it('rejects offset after leftJoinPreload', () => {
+      const query: Query<User, any> = User.query()
+
+      // @ts-expect-error offset is incompatible with leftJoinPreload
+      query.leftJoinPreload('posts').offset(1)
     })
   })
 })
