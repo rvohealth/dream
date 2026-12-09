@@ -46,6 +46,7 @@ export default function validateRendersDeclarations(
       } else {
         const { serializer, viewModelClass, dreamClass } = attribute.options
         if (serializer || viewModelClass || dreamClass) continue
+        // the name may be an association that this copy of the model is missing, so it proves nothing
         if (!hasAllAssociations(model, registeredModels)) continue
       }
 
@@ -61,11 +62,21 @@ export default function validateRendersDeclarations(
 }
 
 /**
- * Whether a name missing from the model's associations is certainly not one of them.
+ * Whether the model's list of associations is complete, so that a name missing from it is certainly
+ * not an association.
  *
- * An STI child reads its associations from the base model it extends, which has them only if it is
- * registered. Vitest can evaluate one model file twice while several files import it at once, and
- * the child may then extend the copy that is not registered.
+ * It is always complete in a running app. It can be incomplete only under Vitest, which may
+ * evaluate one model file twice while several files import it at once. For example, with `Balloon`
+ * declaring `sandbags` and its STI child `Latex` extending it:
+ *
+ * 1. Vitest evaluates `Balloon.ts` twice, which makes two `Balloon` classes.
+ * 2. Dream registers one of them, and sets up the associations of that one only.
+ * 3. `Latex` extends the other. An STI child reads its associations from its base model, so
+ *    `Latex` appears to have no `sandbags`.
+ *
+ * Refusing `.rendersMany('sandbags')` on `Latex` then would fail specs at random for a valid
+ * serializer. So the list counts as complete for an STI child only when the base model it names in
+ * `@STI` is registered and is the class it really extends.
  */
 function hasAllAssociations(model: typeof Dream, registeredModels: (typeof Dream)[]) {
   if (!model['isSTIChild']) return true
