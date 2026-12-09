@@ -118,6 +118,9 @@ export default class DreamApp {
       await plugin(dreamApp)
     }
 
+    // Again, for the models and serializers that `deferCb` and the plugins loaded
+    if (dreamApp.loadedModels) validateRendersDeclarations(dreamApp.serializers, dreamApp.models)
+
     dreamApp.validateAppBuildIntegrity({
       bypassDreamIntegrityChecks: opts.bypassDreamIntegrityChecks || false,
     })

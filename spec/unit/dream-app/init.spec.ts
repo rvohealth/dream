@@ -20,6 +20,7 @@ import ApplicationModel from '../../../test-app/app/models/ApplicationModel.js'
 import Pet from '../../../test-app/app/models/Pet.js'
 import Sandbag from '../../../test-app/app/models/Sandbag.js'
 import User from '../../../test-app/app/models/User.js'
+import srcPath from '../../../test-app/app/system/srcPath.js'
 import processDynamicallyDefinedModels from '../../helpers/processDynamicallyDefinedModels.js'
 
 describe('DreamApp#init', () => {
@@ -82,6 +83,71 @@ describe('DreamApp#init', () => {
     })
   })
 
+  context('load("serializers") first called after the configuration callback', () => {
+    let loadedSerializers: ReturnType<typeof getSerializersOrFail>
+
+    const cb = async (app: DreamApp) => {
+      app.set('packageManager', 'pnpm')
+      app.set('projectRoot', 'how/yadoin')
+      app.set('db', dbCredentials)
+
+      await app.load('models', 'how/yadoin', async path => (await import(path)).default)
+    }
+
+    beforeEach(() => {
+      // The registry is shared by the whole process, and was filled when the test app booted
+      loadedSerializers = getSerializersOrFail()
+      setCachedSerializers(undefined as any)
+    })
+
+    afterEach(() => {
+      setCachedSerializers(loadedSerializers)
+    })
+
+    it('registers the serializers loaded in the deferred callback', async () => {
+      const dreamApp = await DreamApp.init(cb, {}, async app => {
+        await app.load('serializers', srcPath('app', 'serializers'), async path => await import(path))
+      })
+
+      expect(dreamApp.serializers).toEqual(loadedSerializers)
+    })
+
+    it('registers the serializers loaded in a plugin', async () => {
+      const dreamApp = await DreamApp.init(async app => {
+        await cb(app)
+        app.plugin(async app => {
+          await app.load('serializers', srcPath('app', 'serializers'), async path => await import(path))
+        })
+      })
+
+      expect(dreamApp.serializers).toEqual(loadedSerializers)
+    })
+
+    it('registers the serializers loaded by a later init', async () => {
+      await DreamApp.init(cb)
+
+      const dreamApp = await DreamApp.init(dreamConfCb)
+
+      expect(dreamApp.serializers).toEqual(loadedSerializers)
+    })
+
+    it('refuses an invalid declaration in a serializer loaded in a plugin', async () => {
+      const PetUserSerializer = (data: Pet) =>
+        DreamSerializer(Pet, data).rendersMany('user' as any, {} as any)
+
+      await expect(
+        DreamApp.init(async app => {
+          await cb(app)
+          app.plugin(async app => {
+            await app.load('serializers', srcPath('app', 'serializers'), path =>
+              Promise.resolve(path.includes('/PetSerializer.') ? { PetUserSerializer } : {})
+            )
+          })
+        })
+      ).rejects.toThrow("declares .rendersMany('user') on Pet, but 'user' is a BelongsTo association")
+    })
+  })
+
   context('a registered serializer that renders a non-association without a serializer', () => {
     const deco = new Decorators<typeof PetWithOwner>()
 
@@ -122,6 +188,20 @@ describe('DreamApp#init', () => {
       await expect(DreamApp.init(dreamConfCb, { bypassDreamIntegrityChecks: true })).rejects.toThrow(
         InvalidRendersDeclaration
       )
+    })
+
+    it('is refused when the models are loaded in a plugin', async () => {
+      const cb = (app: DreamApp) => {
+        app.set('packageManager', 'pnpm')
+        app.set('projectRoot', 'how/yadoin')
+        app.set('db', dbCredentials)
+
+        app.plugin(async app => {
+          await app.load('models', 'how/yadoin', async path => (await import(path)).default)
+        })
+      }
+
+      await expect(DreamApp.init(cb)).rejects.toThrow(InvalidRendersDeclaration)
     })
 
     it('is refused when the name is one every object inherits', async () => {
