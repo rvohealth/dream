@@ -791,6 +791,15 @@ export interface CreateOrFindByExtraOpts<T extends typeof Dream> {
    * Defaults to `false`.
    */
   skipHooks?: boolean
+
+  /**
+   * If `true`, and no live record matches, the most recently soft-deleted
+   * matching record is restored (with its `dependent: 'destroy'` associations,
+   * as `undestroy()` does) and returned instead of a new record being created.
+   * `createWith` is not applied to a restored record. Throws on a model that is
+   * not a SoftDelete model. Defaults to `false`.
+   */
+  undestroy?: boolean
 }
 
 export interface UpdateOrCreateByExtraOpts<T extends typeof Dream> {
