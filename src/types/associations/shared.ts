@@ -73,12 +73,18 @@ type TypesAllowedForBigintAgainstTheDb = string | bigint | number
 export type PassthroughOnClause<PassthroughColumns extends string[]> = Partial<
   Record<PassthroughColumns[number], any>
 >
-type DreamSelectable<DB, Schema, TableName extends AssociationTableNames<DB, Schema> & keyof DB> = Partial<{
+type DreamSelectable<
+  DB,
+  Schema,
+  TableName extends AssociationTableNames<DB, Schema> & keyof DB,
+  AllowSimilarityOps extends boolean = true,
+> = Partial<{
   [ColumnName in keyof DB[TableName]]: NonKyselySupportedSupplementalWhereClauseValues<
     DB,
     Schema,
     TableName,
-    ColumnName
+    ColumnName,
+    AllowSimilarityOps
   >
 }>
 type NonKyselySupportedSupplementalWhereClauseValues<
@@ -86,6 +92,22 @@ type NonKyselySupportedSupplementalWhereClauseValues<
   Schema,
   TableName,
   Column,
+  // Whether a string column accepts the trigram similarity operators
+  // (`ops.similarity`, `ops.wordSimilarity`, `ops.strictWordSimilarity`). They
+  // are applied by a ranked trigram subquery that the driver builds only from a
+  // Query's own where and join conditions. One in an association declaration's
+  // `and`, `andNot` or `andAny` never reached that subquery and was silently
+  // dropped, so those clauses pass `false`, which makes it a compile error
+  // there. Apply a similarity condition at the call site instead, e.g.
+  // `user.associationQuery('posts', { and: { body: ops.similarity('hello') } })`.
+  //
+  // The operators are left out here, as each column's values are built, rather
+  // than filtered out of the finished where statement by a mapped type over
+  // it. A decorator's options are checked while the associated table is still
+  // being inferred, and a mapped type over a where statement made the compiler
+  // build that statement for every table in the schema, for each model that
+  // declares an `and` clause.
+  AllowSimilarityOps extends boolean = true,
   ModelPropertyType = ModelColumnType<Schema, TableName, Column>,
   ColumnType = TableColumnType<Schema, TableName, Column>,
   EnumTypeArray extends string[] | null = TableColumnEnumTypeArray<Schema, TableName, Column>,
@@ -180,7 +202,9 @@ type NonKyselySupportedSupplementalWhereClauseValues<
                         | Range<string>
                         | Range<null, string>
                         | OpsStatement<KyselyComparisonOperatorExpression, string, any>
-                        | OpsStatement<TrigramOperator, ResolvedOpsValType, ExtraSimilarityArgs>
+                        | (AllowSimilarityOps extends true
+                            ? OpsStatement<TrigramOperator, ResolvedOpsValType, ExtraSimilarityArgs>
+                            : never)
                     : never
       : EnumTypeArray extends string[]
         ? EnumTypeArray | OpsStatement<KyselyComparisonOperatorExpression, ResolvedOpsValType, any>
@@ -289,10 +313,12 @@ export type InternalWhereStatement<
   DB,
   Schema,
   TableName extends AssociationTableNames<DB, Schema> & keyof DB,
+  // see `AllowSimilarityOps` on `NonKyselySupportedSupplementalWhereClauseValues`
+  AllowSimilarityOps extends boolean = true,
 > = Partial<
   MergeUnionOfRecordTypes<
     | Whereable<DB, Schema, TableName>
-    | DreamSelectable<DB, Schema, TableName>
+    | DreamSelectable<DB, Schema, TableName, AllowSimilarityOps>
     | WhereableAssociatedModelParam<I>
   >
 >
@@ -330,49 +356,38 @@ export type OnStatementForSpecificColumns<
   >,
 > = Pick<OnStatement, Columns[number] & keyof OnStatement>
 
-// Trigram similarity conditions (`ops.similarity`, `ops.wordSimilarity`,
-// `ops.strictWordSimilarity`) are applied by a ranked trigram subquery that
-// the driver builds only from a Query's own where and join conditions. One in
-// an association declaration's `and`, `andNot` or `andAny` never reached that
-// subquery and was silently dropped, so it is a compile error there. Apply a
-// similarity condition at the call site instead, e.g.
-// `user.associationQuery('posts', { and: { body: ops.similarity('hello') } })`.
-type WithoutSimilarityOps<T> = T extends OpsStatement<TrigramOperator, any, any> ? never : T
-type WithoutSimilarityClauses<WhereStatement> = {
-  [K in keyof WhereStatement]: WithoutSimilarityOps<WhereStatement[K]>
-}
-
-// where statement for the `andNot` and `andAny` clauses of an association definition
+// where statement for the `andNot` and `andAny` clauses of an association
+// definition: a where statement without the trigram similarity operators (see
+// `AllowSimilarityOps` on `NonKyselySupportedSupplementalWhereClauseValues`)
 export type WhereStatementForAssociationDefinition<
   I extends Dream,
   DB,
   Schema,
   TableName extends AssociationTableNames<DB, Schema> & keyof DB,
-> = WithoutSimilarityClauses<InternalWhereStatement<I, DB, Schema, TableName>>
+> = InternalWhereStatement<I, DB, Schema, TableName, false>
 
-// on statement on an association definition
+// on statement on an association definition, also without the trigram
+// similarity operators
 type OnStatementForAssociationDefinition<
   DB,
   Schema,
   TableName extends AssociationTableNames<DB, Schema> & keyof DB,
-> = WithoutSimilarityClauses<
-  Partial<
-    MergeUnionOfRecordTypes<
-      // As in `Whereable`, the plain value form targets regular (scalar) columns.
-      // An array column accepts only `null` and `[]` as a plain value here;
-      // every other comparison against it goes through `ops`.
-      | Partial<{
-          [K in keyof Selectable<DB[TableName]>]: TableColumnIsArray<Schema, TableName, K> extends true
-            ? Extract<Selectable<DB[TableName]>[K], null> | readonly []
-            : Selectable<DB[TableName]>[K]
-        }>
-      | Partial<{
-          [ColumnName in keyof DB[TableName]]:
-            | NonKyselySupportedSupplementalWhereClauseValues<DB, Schema, TableName, ColumnName>
-            | typeof DreamConst.passthrough
-            | typeof DreamConst.required
-        }>
-    >
+> = Partial<
+  MergeUnionOfRecordTypes<
+    // As in `Whereable`, the plain value form targets regular (scalar) columns.
+    // An array column accepts only `null` and `[]` as a plain value here;
+    // every other comparison against it goes through `ops`.
+    | Partial<{
+        [K in keyof Selectable<DB[TableName]>]: TableColumnIsArray<Schema, TableName, K> extends true
+          ? Extract<Selectable<DB[TableName]>[K], null> | readonly []
+          : Selectable<DB[TableName]>[K]
+      }>
+    | Partial<{
+        [ColumnName in keyof DB[TableName]]:
+          | NonKyselySupportedSupplementalWhereClauseValues<DB, Schema, TableName, ColumnName, false>
+          | typeof DreamConst.passthrough
+          | typeof DreamConst.required
+      }>
   >
 >
 
