@@ -1,3 +1,4 @@
+import STI from '../../../src/decorators/class/STI.js'
 import Decorators from '../../../src/decorators/Decorators.js'
 import * as LoadModelsModule from '../../../src/dream-app/helpers/importers/importModels.js'
 import {
@@ -16,6 +17,8 @@ import DreamSerializer from '../../../src/serializer/DreamSerializer.js'
 import { DreamColumn } from '../../../src/types/dream.js'
 import dreamConfCb from '../../../test-app/app/conf/dream.js'
 import ApplicationModel from '../../../test-app/app/models/ApplicationModel.js'
+import Pet from '../../../test-app/app/models/Pet.js'
+import Sandbag from '../../../test-app/app/models/Sandbag.js'
 import User from '../../../test-app/app/models/User.js'
 import processDynamicallyDefinedModels from '../../helpers/processDynamicallyDefinedModels.js'
 
@@ -164,6 +167,227 @@ describe('DreamApp#init', () => {
       const BaseSerializer = (data: ModelWithoutTable) =>
         DreamSerializer(ModelWithoutTable, data).rendersOne('user')
       vi.spyOn(DreamApp.prototype, 'serializers', 'get').mockReturnValue({ BaseSerializer })
+
+      await expect(DreamApp.init(dreamConfCb)).resolves.toBeInstanceOf(DreamApp)
+    })
+
+    it('is refused when it renders a non-association without a serializer', async () => {
+      const deco = new Decorators<typeof ModelWithoutTable>()
+
+      class ModelWithoutTable extends ApplicationModel {
+        @deco.BelongsTo('User', { optional: true })
+        public user: User | null
+        public userId: string | null
+
+        public get owner() {
+          return this.user
+        }
+      }
+
+      class ModelWithTable extends ModelWithoutTable {
+        public override get table() {
+          return 'pets' as const
+        }
+      }
+
+      processDynamicallyDefinedModels(ModelWithTable)
+      vi.spyOn(DreamApp.prototype, 'models', 'get').mockReturnValue({ ModelWithTable })
+
+      const BaseSerializer = (data: ModelWithoutTable) =>
+        DreamSerializer(ModelWithoutTable, data).rendersOne('owner')
+      vi.spyOn(DreamApp.prototype, 'serializers', 'get').mockReturnValue({ BaseSerializer })
+
+      await expect(DreamApp.init(dreamConfCb)).rejects.toThrow(
+        "BaseSerializer declares .rendersOne('owner') on ModelWithoutTable, but no association named 'owner'"
+      )
+    })
+
+    it('is refused when it renders an association with the method that does not fit it', async () => {
+      const deco = new Decorators<typeof ModelWithoutTable>()
+
+      class ModelWithoutTable extends ApplicationModel {
+        @deco.BelongsTo('User', { optional: true })
+        public user: User | null
+        public userId: string | null
+      }
+
+      class ModelWithTable extends ModelWithoutTable {
+        public override get table() {
+          return 'pets' as const
+        }
+      }
+
+      processDynamicallyDefinedModels(ModelWithTable)
+      vi.spyOn(DreamApp.prototype, 'models', 'get').mockReturnValue({ ModelWithTable })
+
+      const BaseSerializer = (data: ModelWithoutTable) =>
+        DreamSerializer(ModelWithoutTable, data).rendersMany('user' as any, {} as any)
+      vi.spyOn(DreamApp.prototype, 'serializers', 'get').mockReturnValue({ BaseSerializer })
+
+      await expect(DreamApp.init(dreamConfCb)).rejects.toThrow(
+        "BaseSerializer declares .rendersMany('user') on ModelWithoutTable, but 'user' is a BelongsTo association"
+      )
+    })
+
+    it('does not raise an exception when the declaration fits one of the models that extend it', async () => {
+      class ModelWithoutTable extends ApplicationModel {}
+
+      const petDeco = new Decorators<typeof ModelWithOnePet>()
+      const userDeco = new Decorators<typeof ModelWithManyPets>()
+
+      class ModelWithOnePet extends ModelWithoutTable {
+        public override get table() {
+          return 'collars' as const
+        }
+
+        @petDeco.BelongsTo('Pet', { on: 'petId' })
+        public related: Pet
+        public petId: DreamColumn<ModelWithOnePet, 'petId'>
+      }
+
+      class ModelWithManyPets extends ModelWithoutTable {
+        public override get table() {
+          return 'users' as const
+        }
+
+        @userDeco.HasMany('Pet', { on: 'userId' })
+        public related: Pet[]
+
+        @userDeco.HasMany('Pet', { on: 'userId' })
+        public pets: Pet[]
+      }
+
+      processDynamicallyDefinedModels(ModelWithOnePet, ModelWithManyPets)
+      vi.spyOn(DreamApp.prototype, 'models', 'get').mockReturnValue({ ModelWithOnePet, ModelWithManyPets })
+
+      const RendersOneSerializer = (data: ModelWithoutTable) =>
+        DreamSerializer(ModelWithoutTable, data).rendersOne('related' as any, {} as any)
+      const RendersManySerializer = (data: ModelWithoutTable) =>
+        DreamSerializer(ModelWithoutTable, data)
+          .rendersMany('related' as any, {} as any)
+          .rendersMany('pets' as any, {} as any)
+      vi.spyOn(DreamApp.prototype, 'serializers', 'get').mockReturnValue({
+        RendersOneSerializer,
+        RendersManySerializer,
+      })
+
+      await expect(DreamApp.init(dreamConfCb)).resolves.toBeInstanceOf(DreamApp)
+    })
+
+    it('does not raise an exception when the model it fits extends another copy of that base model', async () => {
+      // Two copies of one model, as when Vitest evaluates the model's file twice
+      const [ModelWithoutTable, CopyOfModelWithoutTable] = [1, 2].map(
+        () => class ModelWithoutTable extends ApplicationModel {}
+      ) as [typeof ApplicationModel, typeof ApplicationModel]
+
+      const deco = new Decorators<typeof ModelWithPet>()
+
+      class ModelWithPet extends CopyOfModelWithoutTable {
+        public override get table() {
+          return 'collars' as const
+        }
+
+        @deco.BelongsTo('Pet', { on: 'petId' })
+        public pet: Pet
+        public petId: DreamColumn<ModelWithPet, 'petId'>
+      }
+
+      class ModelWithoutPet extends ModelWithoutTable {
+        public override get table() {
+          return 'users' as const
+        }
+      }
+
+      processDynamicallyDefinedModels(ModelWithPet, ModelWithoutPet)
+      vi.spyOn(DreamApp.prototype, 'models', 'get').mockReturnValue({ ModelWithPet, ModelWithoutPet })
+
+      const BaseSerializer = (data: InstanceType<typeof ModelWithoutTable>) =>
+        DreamSerializer(ModelWithoutTable, data).rendersOne('pet' as any, {} as any)
+      vi.spyOn(DreamApp.prototype, 'serializers', 'get').mockReturnValue({ BaseSerializer })
+
+      await expect(DreamApp.init(dreamConfCb)).resolves.toBeInstanceOf(DreamApp)
+    })
+  })
+
+  context('a registered serializer on an STI child', () => {
+    // Called twice, it returns two copies of one model, as Vitest does when it evaluates the
+    // model's file twice. Only a copy that is registered and instantiated has associations.
+    const defineBaseModel = () => {
+      const deco = new Decorators<typeof BaseModel>()
+
+      class BaseModel extends ApplicationModel {
+        public override get table() {
+          return 'beautiful_balloons' as const
+        }
+
+        @deco.HasMany('Sandbag', { on: 'balloonId' })
+        public sandbags: Sandbag[]
+
+        public get heaviestSandbags() {
+          return this.sandbags
+        }
+      }
+
+      return BaseModel
+    }
+
+    it('is refused when it renders a non-association without a serializer', async () => {
+      const BaseModel = defineBaseModel()
+
+      @STI(BaseModel)
+      class StiChild extends BaseModel {}
+
+      processDynamicallyDefinedModels(BaseModel, StiChild)
+      vi.spyOn(DreamApp.prototype, 'models', 'get').mockReturnValue({ BaseModel, StiChild })
+
+      const StiChildSerializer = (data: StiChild) =>
+        DreamSerializer(StiChild, data)
+          .rendersMany('sandbags')
+          .rendersMany('heaviestSandbags', {} as any)
+      vi.spyOn(DreamApp.prototype, 'serializers', 'get').mockReturnValue({ StiChildSerializer })
+
+      await expect(DreamApp.init(dreamConfCb)).rejects.toThrow(
+        "StiChildSerializer declares .rendersMany('heaviestSandbags') on StiChild"
+      )
+    })
+
+    it('does not raise an exception when the child extends a copy of its base model that is not registered', async () => {
+      const BaseModel = defineBaseModel()
+      const UnregisteredBaseModel = defineBaseModel()
+
+      @STI(UnregisteredBaseModel)
+      class StiChild extends UnregisteredBaseModel {}
+
+      processDynamicallyDefinedModels(BaseModel, StiChild)
+      vi.spyOn(DreamApp.prototype, 'models', 'get').mockReturnValue({ BaseModel, StiChild })
+
+      const StiChildSerializer = (data: StiChild) => DreamSerializer(StiChild, data).rendersMany('sandbags')
+      const BaseSerializer = (data: InstanceType<typeof UnregisteredBaseModel>) =>
+        DreamSerializer(UnregisteredBaseModel, data).rendersMany('sandbags')
+      vi.spyOn(DreamApp.prototype, 'serializers', 'get').mockReturnValue({
+        StiChildSerializer,
+        BaseSerializer,
+      })
+
+      await expect(DreamApp.init(dreamConfCb)).resolves.toBeInstanceOf(DreamApp)
+    })
+
+    it('does not raise an exception when only a model between the child and its base model extends such a copy', async () => {
+      const BaseModel = defineBaseModel()
+      const UnregisteredBaseModel = defineBaseModel()
+
+      @STI(UnregisteredBaseModel)
+      class StiChild extends UnregisteredBaseModel {}
+
+      @STI(BaseModel)
+      class StiGrandchild extends StiChild {}
+
+      processDynamicallyDefinedModels(BaseModel, StiChild, StiGrandchild)
+      vi.spyOn(DreamApp.prototype, 'models', 'get').mockReturnValue({ BaseModel, StiChild, StiGrandchild })
+
+      const StiGrandchildSerializer = (data: StiGrandchild) =>
+        DreamSerializer(StiGrandchild, data).rendersMany('sandbags')
+      vi.spyOn(DreamApp.prototype, 'serializers', 'get').mockReturnValue({ StiGrandchildSerializer })
 
       await expect(DreamApp.init(dreamConfCb)).resolves.toBeInstanceOf(DreamApp)
     })
