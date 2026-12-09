@@ -793,9 +793,12 @@ export interface CreateOrFindByExtraOpts<T extends typeof Dream> {
   skipHooks?: boolean
 
   /**
-   * If `true`, and no live record matches, the most recently soft-deleted
-   * matching record is restored (with its `dependent: 'destroy'` associations,
-   * as `undestroy()` does) and returned instead of a new record being created.
+   * If `true`, a soft-deleted record matching the find attributes can be
+   * restored (with its `dependent: 'destroy'` associations, as `undestroy()`
+   * does) and returned. It is restored only when no live record matches: for
+   * findOrCreateBy, instead of creating a record; for createOrFindBy, only
+   * when the insert collides with an existing record. When several
+   * soft-deleted records match, the most recently deleted is restored.
    * `createWith` is not applied to a restored record. Throws on a model that is
    * not a SoftDelete model. Defaults to `false`.
    */

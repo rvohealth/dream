@@ -1,6 +1,7 @@
 import { CompiledQuery, Selectable } from 'kysely'
 
 import yoctocolors from 'yoctocolors'
+import { SOFT_DELETE_SCOPE_NAME } from './decorators/class/SoftDelete.js'
 import { STI_SCOPE_NAME } from './decorators/class/STI.js'
 import { VirtualAttributeStatement } from './decorators/field-or-getter/Virtual.js'
 import associationToGetterSetterProp from './decorators/field/association/associationToGetterSetterProp.js'
@@ -32,6 +33,10 @@ import { destroyOptions, reallyDestroyOptions, undestroyOptions } from './dream/
 import ensureSTITypeFieldIsSet from './dream/internal/ensureSTITypeFieldIsSet.js'
 import findOrCreateBy from './dream/internal/findOrCreateBy.js'
 import findOrCreateLookupStatement from './dream/internal/findOrCreateLookupStatement.js'
+import {
+  ensureUndestroyableModel,
+  restoreNewestSoftDeletedMatch,
+} from './dream/internal/restoreSoftDeletedMatch.js'
 import type {
   InstanceDestroyOptions,
   InstanceUpdateOptions,
@@ -1614,7 +1619,9 @@ export default class Dream {
     attributes: FindablePropertiesForClass<T>,
     extraOpts: CreateOrFindByExtraOpts<T> = {}
   ): Promise<InstanceType<T>> {
-    const { skipHooks } = extraOpts
+    const { skipHooks, undestroy } = extraOpts
+
+    if (undestroy) ensureUndestroyableModel(this, 'createOrFindBy')
 
     try {
       const dreamModel = this.new({
@@ -1628,12 +1635,25 @@ export default class Dream {
         const lookup = findOrCreateLookupStatement(this, attributes as UpdateablePropertiesForClass<T>)
         // where().first() rather than findBy: a value the database rejects is raised, never read as no match
         const dreamModel = await this.where(lookup).first()
-        if (!dreamModel)
-          throw new CreateOrFindByFailedToCreateAndFind(
+        if (dreamModel) return dreamModel
+
+        if (undestroy) {
+          // a restored record is found, not created, so `createWith` is not applied to it
+          const restoredRecord = await restoreNewestSoftDeletedMatch(
             this,
-            await this.createOrFindFailureCause(err, lookup, extraOpts.createWith)
+            null,
+            attributes as UpdateablePropertiesForClass<T>,
+            { skipHooks }
           )
-        return dreamModel
+          if (restoredRecord) return restoredRecord
+        }
+
+        throw new CreateOrFindByFailedToCreateAndFind(
+          this,
+          await this.createOrFindFailureCause(err, lookup, extraOpts.createWith, {
+            unreportedDefaultScopes: undestroy ? [SOFT_DELETE_SCOPE_NAME] : [],
+          })
+        )
       }
       throw err
     }
@@ -1740,12 +1760,17 @@ export default class Dream {
    * default scopes hide is the record the insert conflicted with. Otherwise
    * the cause is undetermined, and a hidden record matching the find
    * attributes is only a candidate.
+   *
+   * @param unreportedDefaultScopes - default scopes the caller's lookups
+   * already removed (`dream:SoftDelete` when `undestroy` is on), which are
+   * never named as hiding the record
    */
   private static async createOrFindFailureCause<T extends typeof Dream>(
     this: T,
     error: unknown,
     lookup: WhereStatement<InstanceType<T>>,
-    extraAttributes: UpdateablePropertiesForClass<T> | undefined
+    extraAttributes: UpdateablePropertiesForClass<T> | undefined,
+    { unreportedDefaultScopes = [] }: { unreportedDefaultScopes?: string[] } = {}
   ): Promise<CreateOrFindFailureCause> {
     const connectionName = this.prototype.connectionName
     const indexColumns = await Query.dbDriverClass(connectionName).violatedUniqueIndexColumns(
@@ -1771,7 +1796,7 @@ export default class Dream {
         return { kind: 'conflictingAttributes', attributes: conflictingAttributes }
     }
 
-    const hidingDefaultScopes = await this.defaultScopesHidingLookup(lookup)
+    const hidingDefaultScopes = await this.defaultScopesHidingLookup(lookup, unreportedDefaultScopes)
     const indexCoversOnlyFindAttributes = !!indexAttributes?.every(attribute => attribute in lookup)
     if (hidingDefaultScopes.length && (indexCoversOnlyFindAttributes || indexCoversEveryFindAttribute))
       return { kind: 'hiddenByDefaultScope', defaultScopes: hidingDefaultScopes }
@@ -1791,15 +1816,23 @@ export default class Dream {
    * array otherwise. The STI type discriminator is never removed. One probe
    * with every removable scope removed cannot tell which of several scopes
    * hid the record, so all of them are returned as candidates.
+   *
+   * The probe still removes `unreportedDefaultScopes`, but they are left out
+   * of the returned candidates: the caller's lookups already removed them, so
+   * they cannot be what hid the record from it.
    */
   private static async defaultScopesHidingLookup<T extends typeof Dream>(
     this: T,
-    lookup: WhereStatement<InstanceType<T>>
+    lookup: WhereStatement<InstanceType<T>>,
+    unreportedDefaultScopes: string[]
   ): Promise<string[]> {
     const removableDefaultScopes = this['scopes'].default
       .map(scope => scope.method)
       .filter(scopeName => scopeName !== STI_SCOPE_NAME)
-    if (!removableDefaultScopes.length) return []
+    const reportableDefaultScopes = removableDefaultScopes.filter(
+      scopeName => !unreportedDefaultScopes.includes(scopeName)
+    )
+    if (!reportableDefaultScopes.length) return []
 
     let query: Query<InstanceType<T>, any> = this.query()
     for (const scopeName of removableDefaultScopes) {
@@ -1807,7 +1840,7 @@ export default class Dream {
     }
 
     // where() rather than findBy: a value the database rejects is raised, never read as no match
-    return (await query.where(lookup).exists()) ? removableDefaultScopes : []
+    return (await query.where(lookup).exists()) ? reportableDefaultScopes : []
   }
 
   /**
