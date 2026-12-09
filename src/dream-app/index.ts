@@ -52,6 +52,7 @@ import { DateTime, Settings } from '../utils/datetime/DateTime.js'
 import { cacheDreamApp, getCachedDreamAppOrFail } from './cache.js'
 import importModels, { getModelsOrFail } from './helpers/importers/importModels.js'
 import importSerializers, {
+  getSerializersOrBlank,
   getSerializersOrFail,
   setCachedSerializers,
 } from './helpers/importers/importSerializers.js'
@@ -94,7 +95,8 @@ export default class DreamApp {
 
     await dreamApp.inflections?.()
 
-    if (!dreamApp.serializers) setCachedSerializers({})
+    // Loading serializers is optional: an app that loads none has an empty set registered
+    setCachedSerializers(getSerializersOrBlank())
 
     // Reads the models' decorator metadata rather than the generated schema, so it applies under
     // `bypassDreamIntegrityChecks` too, and runs before `deferCb`, in which Psychic builds OpenAPI

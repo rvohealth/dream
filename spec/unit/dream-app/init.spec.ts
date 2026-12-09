@@ -1,5 +1,9 @@
 import Decorators from '../../../src/decorators/Decorators.js'
 import * as LoadModelsModule from '../../../src/dream-app/helpers/importers/importModels.js'
+import {
+  getSerializersOrFail,
+  setCachedSerializers,
+} from '../../../src/dream-app/helpers/importers/importSerializers.js'
 import DreamApp from '../../../src/dream-app/index.js'
 import Encrypt from '../../../src/encrypt/index.js'
 import DreamAppInitInvalidEncryptionKey from '../../../src/errors/dream-app/DreamAppInitInvalidEncryptionKey.js'
@@ -44,6 +48,34 @@ describe('DreamApp#init', () => {
       }
 
       await expect(DreamApp.init(cb)).resolves.not.toThrow()
+    })
+  })
+
+  context('load("serializers") never called', () => {
+    let loadedSerializers: ReturnType<typeof getSerializersOrFail>
+
+    beforeEach(() => {
+      // The registry is shared by the whole process, and was filled when the test app booted
+      loadedSerializers = getSerializersOrFail()
+      setCachedSerializers(undefined as any)
+    })
+
+    afterEach(() => {
+      setCachedSerializers(loadedSerializers)
+    })
+
+    it('boots with no registered serializers', async () => {
+      const cb = async (app: DreamApp) => {
+        app.set('packageManager', 'pnpm')
+        app.set('projectRoot', 'how/yadoin')
+        app.set('db', dbCredentials)
+
+        await app.load('models', 'how/yadoin', async path => (await import(path)).default)
+      }
+
+      const dreamApp = await DreamApp.init(cb)
+
+      expect(dreamApp.serializers).toEqual({})
     })
   })
 

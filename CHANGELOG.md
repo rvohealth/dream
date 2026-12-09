@@ -9,6 +9,7 @@
   - The compile errors follow the property's declared type, so they also apply to a property that is not an association: `rendersMany` on a getter that returns one model, or on any other single value, and `rendersOne` on any property typed as an array, of models or not, such as a `string[]`, even with a `serializer` that takes the array. Use the other method, or a view model. A property whose type allows both, such as `any` or `Pet | Pet[]`, still compiles.
   - An association whose property is typed wrongly, such as a `HasOne` typed as an array, is now a compile error when rendered with the method that fits the association. Correct the property's type.
 - **`DreamSerializer`'s `rendersMany` now accepts `serializerKey` for an association declared optional or nullable**, such as `pets?: Pet[]` or `pets: Pet[] | null`, and `viewModelClass` for an array of view models declared that way. Both were compile errors. This changes types only.
+- **An app that never calls `load('serializers', ...)` now boots, with no registered serializers.** Its boot failed with `Must call importSerializers before calling getSerializersOrFail`, `sync`, `db:migrate` and `g:migration` included, though an app that loaded an empty serializers directory booted. An app that also never calls `load('models', ...)` still fails to boot, now with the error that names that missing call.
 
 ## 2.49.0
 
