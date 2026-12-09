@@ -432,45 +432,33 @@ describe('DreamSerializer#rendersMany', () => {
       DreamSerializer(Pet, Pet.new()).rendersMany('ratings')
     })
 
-    it.skip('allows an association of a base model without a serializer', () => {
-      class ModelWithoutTable extends ApplicationModel {
-        public pets: Pet[]
-        public nullablePets: Pet[] | null
-        public optionalPets?: Pet[]
-        public homes: { address: string }[]
-      }
-
-      const serializer = DreamSerializer(ModelWithoutTable, null as ModelWithoutTable | null)
-      serializer.rendersMany('pets')
-      serializer.rendersMany('nullablePets', { serializerKey: 'summary' })
-      serializer.rendersMany('optionalPets')
-      serializer.rendersMany('optionalPets', { serializerKey: 'summary' })
-      // @ts-expect-error the options are required for a property that cannot be an association
-      serializer.rendersMany('homes')
-
-      class ModelWithEitherTable extends ApplicationModel {
-        public override get table(): 'pets' | 'users' {
-          return 'pets'
+    it.skip('allows an optional or nullable association without a serializer', () => {
+      class UserWithOptionalPets extends ApplicationModel {
+        public override get table() {
+          return 'users' as const
         }
 
-        public collars: Collar[]
-        public pets: Pet[]
-        public owners: User[]
+        public pets?: Pet[]
       }
 
-      const eitherTableSerializer = DreamSerializer(ModelWithEitherTable, ModelWithEitherTable.new())
-      eitherTableSerializer.rendersMany('collars')
-      eitherTableSerializer.rendersMany('pets', { serializerKey: 'summary' })
-      // @ts-expect-error the options are required
-      eitherTableSerializer.rendersMany('owners')
+      class UserWithNullablePets extends ApplicationModel {
+        public override get table() {
+          return 'users' as const
+        }
+
+        public pets: Pet[] | null
+      }
+
+      const optional = DreamSerializer(UserWithOptionalPets, null as UserWithOptionalPets | null)
+      optional.rendersMany('pets')
+      optional.rendersMany('pets', { serializerKey: 'summary' })
+
+      const nullable = DreamSerializer(UserWithNullablePets, null as UserWithNullablePets | null)
+      nullable.rendersMany('pets')
+      nullable.rendersMany('pets', { serializerKey: 'summary' })
     })
 
     it.skip('allows an association without a serializer when only the model type argument is given', () => {
-      class ModelWithoutTable extends ApplicationModel {
-        public pets: Pet[]
-        public name: string
-      }
-
       const serializer = DreamSerializer(User, User.new())
 
       serializer.rendersMany<User>('pets')
@@ -479,7 +467,6 @@ describe('DreamSerializer#rendersMany', () => {
       serializer.rendersMany<User>('pets', { serializer: (data: Pet) => DreamSerializer(Pet, data) })
       serializer.rendersMany<{ pets: Pet[]; name: string }>('pets')
       DreamSerializer(Balloon, null as Balloon | null).rendersMany<Balloon>('heartRatings')
-      DreamSerializer(ModelWithoutTable, ModelWithoutTable.new()).rendersMany<ModelWithoutTable>('pets')
 
       // @ts-expect-error this is a type test to ensure that invalid args raise
       serializer.rendersMany<User>('pets', { as: 'abc', invalidArg: 123 })

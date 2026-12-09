@@ -209,25 +209,23 @@ type DelegatedAttributeOptions<AssociatedModelType, TargetAttributeName> = Assoc
  * may be an association, whose serializer Dream infers from the associated model. Any other
  * property needs a `serializer` (or a `viewModelClass`).
  *
- * The associations of a base model with no table are known only on the models that extend it,
- * and those of a hand-written data type not at all, so there any property holding a model may
- * be one.
+ * Every Dream model has exactly one table, so its associations are those of its table. A model
+ * with no table, or with a union of tables, is not something Dream supports, so it is deliberately
+ * not handled here.
+ *
+ * The associations of a hand-written data type are not known, so there any property holding a
+ * model may be one.
  */
 type MayBeAssociation<DataType, AttributeName, AssociatedModelType> = [DataType] extends [Dream]
-  ? string extends DataType['table']
-    ? HoldsModel<AssociatedModelType>
-    : [AttributeName] extends [AssociationNamesOfTables<DataType['schema'], DataType['table']>]
-      ? true
-      : false
+  ? [AttributeName] extends [AssociationNamesOfTable<DataType['schema'], DataType['table']>]
+    ? true
+    : false
   : HoldsModel<AssociatedModelType>
 
 type HoldsModel<AssociatedModelType> = [AssociatedModelType] extends [Dream] ? true : false
 
-// distributes over `TableName`, since the `table` of a base model may be a union of its
-// children's tables
-type AssociationNamesOfTables<Schema, TableName> = TableName extends keyof Schema
-  ? keyof Schema[TableName]['associations' & keyof Schema[TableName]]
-  : never
+type AssociationNamesOfTable<Schema, TableName> = keyof Schema[TableName & keyof Schema]['associations' &
+  keyof Schema[TableName & keyof Schema]]
 
 /**
  * Whether a property's type holds an array in every case, as a `HasMany` does, so that

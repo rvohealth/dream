@@ -191,6 +191,18 @@ Rely on the types alone only when a declaration that slips past them is
 harmless or fails closed, for example an unknown name that is ignored so that
 nothing extra is accepted.
 
+## Every Model Has a Table
+
+Every Dream model has exactly one table: its own, or its STI base model's. The
+only classes without one are the application base classes that models extend,
+such as `ApplicationModel`, and they declare no associations. Never add code,
+types or specs for any other model with no table, such as a base model whose
+associations belong to the models that extend it, and do not report its absence
+as a bug.
+
+The reason: an agent once invented that case, and supporting it made the check of
+serializer declarations at boot hard to follow for something no application has.
+
 ## Serializers: Declarations Never Depend on Data or Passthrough Data
 
 A serializer function must declare the same keys, names and associations whatever
