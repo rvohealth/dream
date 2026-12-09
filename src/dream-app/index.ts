@@ -43,6 +43,7 @@ import {
   nullFlattenedSerializerKeysOfOtherVariants,
 } from '../serializer/helpers/nullFlattenedSerializerKeys.js'
 import serializerNameFromFullyQualifiedModelName from '../serializer/helpers/serializerNameFromFullyQualifiedModelName.js'
+import validateRendersDeclarations from '../serializer/helpers/validateRendersDeclarations.js'
 import { DbConnectionType, LegacyCompatiblePrimaryKeyType } from '../types/db.js'
 import { DreamModelSerializerType, SimpleObjectSerializerType } from '../types/serializer.js'
 import BaseClockTime from '../utils/datetime/BaseClockTime.js'
@@ -51,6 +52,7 @@ import { DateTime, Settings } from '../utils/datetime/DateTime.js'
 import { cacheDreamApp, getCachedDreamAppOrFail } from './cache.js'
 import importModels, { getModelsOrFail } from './helpers/importers/importModels.js'
 import importSerializers, {
+  getSerializersOrBlank,
   getSerializersOrFail,
   setCachedSerializers,
 } from './helpers/importers/importSerializers.js'
@@ -93,7 +95,13 @@ export default class DreamApp {
 
     await dreamApp.inflections?.()
 
-    if (!dreamApp.serializers) setCachedSerializers({})
+    // Loading serializers is optional: an app that loads none has an empty set registered
+    setCachedSerializers(getSerializersOrBlank())
+
+    // Reads the models' decorator metadata rather than the generated schema, so it applies under
+    // `bypassDreamIntegrityChecks` too, and runs before `deferCb`, in which Psychic builds OpenAPI
+    // documents from the serializers
+    if (dreamApp.loadedModels) validateRendersDeclarations(dreamApp.serializers, dreamApp.models)
 
     cacheDreamApp(dreamApp)
 
@@ -109,6 +117,9 @@ export default class DreamApp {
     for (const plugin of dreamApp.plugins) {
       await plugin(dreamApp)
     }
+
+    // Again, for the models and serializers that `deferCb` and the plugins loaded
+    if (dreamApp.loadedModels) validateRendersDeclarations(dreamApp.serializers, dreamApp.models)
 
     dreamApp.validateAppBuildIntegrity({
       bypassDreamIntegrityChecks: opts.bypassDreamIntegrityChecks || false,

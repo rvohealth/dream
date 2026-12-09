@@ -1,12 +1,5 @@
 import Dream from '../../Dream.js'
-import {
-  DreamJSONDecoratedColumns,
-  DreamOrViewModelSerializerKey,
-  DreamVirtualColumns,
-  NonJsonDreamColumnNames,
-  ViewModel,
-  ViewModelClass,
-} from '../../types/dream.js'
+import { DreamJSONDecoratedColumns, DreamVirtualColumns, NonJsonDreamColumnNames } from '../../types/dream.js'
 import {
   AutomaticSerializerAttributeOptions,
   AutomaticSerializerAttributeOptionsForType,
@@ -18,9 +11,10 @@ import {
   InternalAnyTypedSerializerRendersMany,
   InternalAnyTypedSerializerRendersOne,
   NonAutomaticSerializerAttributeOptionsWithPossibleDecimalRenderOption,
+  RendersManyArgs,
+  RendersOneArgs,
   SerializerAttributeOptionsForJSONDecoratedColumn,
   SerializerAttributeOptionsForVirtualColumn,
-  SerializerType,
 } from '../../types/serializer.js'
 import SerializerRenderer, { SerializerRendererOpts } from '../SerializerRenderer.js'
 
@@ -347,7 +341,16 @@ export default class DreamSerializerBuilder<
    * When rendering a Dream association, the serializer and OpenAPI shape are automatically
    * inferred from that associated Dream model's registered serializers.
    *
-   * @param name - The association property name
+   * It renders a single value: a `BelongsTo`, a `HasOne`, or another property that holds one
+   * object. A `HasMany`, or any other property typed as an array, is a compile error whatever
+   * the options, and `DreamApp.init` refuses a `HasMany` in a registered serializer. Render the
+   * array with `rendersMany`. To render something computed from the whole collection, such as a
+   * summary, render a view model built from it, and preload the collection separately:
+   * `preloadFor` does not preload it, since the view model property is not an association (see
+   * the last example).
+   *
+   * @param name - The name of a `BelongsTo` or `HasOne` association, or of another property
+   *   given a `serializer` or `viewModelClass` option
    * @param options - Configuration options:
    *   - `as` - Rename the association key in the serialized output
    *   - `flatten` - When `true`, spreads the rendered association's attributes directly into
@@ -377,15 +380,13 @@ export default class DreamSerializerBuilder<
    *     object's serializer renders its own keys over them, so a key another STI child's or
    *     target's serializer requires renders as `null` where the held one's serializer does not
    *     render it, including a key that serializer declares with `required: false`; the payload
-   *     always includes the same keys whichever is held and, for an association or a property
-   *     given a `serializer` or `viewModelClass` option, whether it is `null` (a `null` property
-   *     that is not an association and has neither option renders none of these keys, since no
-   *     serializer is known for it). A key declared with `required: false` that no serializer
-   *     requires stays absent unless it renders. The association's OpenAPI schema describes the
-   *     parent's payload too, and a shared key is described by the later declaration's schema
-   *     alone: the earlier declaration leaves the key out, and an earlier flattened association
-   *     whose key is taken describes its remaining keys inline rather than by `$ref`. So
-   *     whichever value the key holds must match the later declaration's schema
+   *     always includes the same keys whichever is held and whether it is `null`. A key declared
+   *     with `required: false` that no serializer requires stays absent unless it renders. The
+   *     association's OpenAPI schema describes the parent's payload too, and a shared key is
+   *     described by the later declaration's schema alone: the earlier declaration leaves the key
+   *     out, and an earlier flattened association whose key is taken describes its remaining keys
+   *     inline rather than by `$ref`. So whichever value the key holds must match the later
+   *     declaration's schema
    *   - `optional` - When `true`, allows the association to be null/missing without causing
    *     an `OpenapiResponseValidationFailure` during Psychic controller unit specs. By default,
    *     `rendersOne` expects the association to be present (mirroring the `optional` option on
@@ -395,12 +396,15 @@ export default class DreamSerializerBuilder<
    *   - `serializer` - Provide an explicit serializer function instead of using the
    *     associated model's registered serializers
    *
-   *   For ViewModel associations, one of these is required:
-   *   - `viewModelClass` + optional `serializerKey`
+   *   A property that is not an association, such as a getter, has no registered serializers to
+   *   infer, even when it returns a Dream model, so one of these is required. Without one, the
+   *   declaration is a compile error, and `DreamApp.init` refuses it in a registered serializer:
    *   - `serializer`
+   *   - for a ViewModel, `viewModelClass` + optional `serializerKey`
    *
-   *   For non-Dream/non-ViewModel associations:
-   *   - `serializer` is required
+   *   `preloadFor` preloads only associations, so load whatever such a property reads before
+   *   rendering. When it only returns an association, render the association itself and rename
+   *   it with `as`: `.rendersOne('user', { as: 'owner' })`
    * @returns The serializer builder for method chaining
    *
    * @example
@@ -419,6 +423,16 @@ export default class DreamSerializerBuilder<
    *
    * // Explicit serializer function
    * .rendersOne('owner', { serializer: CustomOwnerSerializer })
+   *
+   * // A summary of a HasMany, through a view model
+   * // in the User model, where `ratings` is a HasMany:
+   * public get ratingSummary() {
+   *   return new RatingSummary(this.ratings)
+   * }
+   * // in the User serializer:
+   * .rendersOne('ratingSummary', { viewModelClass: RatingSummary })
+   * // wherever a User is loaded to be rendered:
+   * User.preloadFor('default').preload('ratings')
    * ```
    */
   public rendersOne<
@@ -438,63 +452,12 @@ export default class DreamSerializerBuilder<
       : ProvidedAttributeName & keyof ActualDataType = ProvidedAttributeName extends undefined
       ? Exclude<keyof ActualDataType, DreamPropertiesToExclude>
       : ProvidedAttributeName & keyof ActualDataType,
-    //
+  >(...args: RendersOneArgs<ActualDataType, AttributeName>) {
+    const [name, options] = args as [name: any, options?: any]
 
-    AssociatedModelType = Exclude<ActualDataType[AttributeName], null>,
-    SerializerOptions = AssociatedModelType extends Dream
-      ?
-          | {
-              serializerKey?: DreamOrViewModelSerializerKey<AssociatedModelType>
-            }
-          | {
-              serializer?: SerializerType
-            }
-      : AssociatedModelType extends ViewModel
-        ?
-            | {
-                viewModelClass: ViewModelClass
-                serializerKey?: DreamOrViewModelSerializerKey<AssociatedModelType>
-              }
-            | {
-                serializer: SerializerType
-              }
-        : {
-            serializer: SerializerType
-          },
-    BaseOptions = {
-      /**
-       * Rename the association key in the serialized output.
-       */
-      as?: string
-
-      /**
-       * If `true`, the rendered association's attributes are merged directly into
-       * the parent object instead of being nested under the association key. A key
-       * the parent shares with the association takes the value of whichever is
-       * declared later, or keeps the earlier value when the later declaration leaves
-       * it unrendered, and each key its serializer requires renders, as `null`
-       * wherever the association does not supply it. See the `flatten` option of
-       * `rendersOne`.
-       */
-      flatten?: boolean
-
-      /**
-       * If `true`, the association is treated as nullable in the OpenAPI spec,
-       * allowing `null` when the association doesn't resolve. By default,
-       * `rendersOne` expects the association to be present. Set this to `true`
-       * for associations that may not exist, such as passthrough-conditional
-       * HasOne associations.
-       *
-       * ```ts
-       * .rendersOne('currentUserFavorite', { optional: true })
-       * ```
-       */
-      optional?: boolean
-    },
-  >(name: AttributeName, options?: BaseOptions & SerializerOptions) {
     this.attributes.push({
       type: 'rendersOne',
-      name: name as any,
+      name,
       options: options ?? {},
     })
 
@@ -507,7 +470,13 @@ export default class DreamSerializerBuilder<
    * When rendering a Dream association, the serializer and OpenAPI shape are automatically
    * inferred from that associated Dream model's registered serializers.
    *
-   * @param name - The association property name (should resolve to an array)
+   * It renders an array: a `HasMany`, or another property that holds one. A `BelongsTo`, a
+   * `HasOne`, or any other property typed as a single value is a compile error whatever the
+   * options, and `DreamApp.init` refuses such an association in a registered serializer. Render
+   * it with `rendersOne`.
+   *
+   * @param name - The name of a `HasMany` association, or of another property holding an array
+   *   and given a `serializer` or `viewModelClass` option
    * @param options - Configuration options:
    *   - `as` - Rename the association key in the serialized output
    *   - `serializerKey` - Use a specific serializer key from the associated Dream model's
@@ -515,12 +484,15 @@ export default class DreamSerializerBuilder<
    *   - `serializer` - Provide an explicit serializer function instead of using the
    *     associated model's registered serializers
    *
-   *   For ViewModel associations, one of these is required:
-   *   - `viewModelClass` + optional `serializerKey`
+   *   A property that is not an association, such as a getter, has no registered serializers to
+   *   infer, even when it returns a Dream model, so one of these is required. Without one, the
+   *   declaration is a compile error, and `DreamApp.init` refuses it in a registered serializer:
    *   - `serializer`
+   *   - for a ViewModel, `viewModelClass` + optional `serializerKey`
    *
-   *   For non-Dream/non-ViewModel associations:
-   *   - `serializer` is required
+   *   `preloadFor` preloads only associations, so load whatever such a property reads before
+   *   rendering. When it only returns an association, render the association itself and rename
+   *   it with `as`: `.rendersMany('users', { as: 'owners' })`
    * @returns The serializer builder for method chaining
    *
    * @example
@@ -555,40 +527,12 @@ export default class DreamSerializerBuilder<
       : ProvidedAttributeName & keyof ActualDataType = ProvidedAttributeName extends undefined
       ? Exclude<keyof ActualDataType, DreamPropertiesToExclude>
       : ProvidedAttributeName & keyof ActualDataType,
-    //
+  >(...args: RendersManyArgs<ActualDataType, AttributeName>) {
+    const [name, options] = args as [name: any, options?: any]
 
-    AssociatedModelType = ActualDataType[AttributeName] extends (Dream | ViewModel)[]
-      ? ActualDataType[AttributeName] extends (infer U)[]
-        ? U
-        : object
-      : object,
-    SerializerOptions = AssociatedModelType extends Dream
-      ?
-          | {
-              serializerKey?: DreamOrViewModelSerializerKey<AssociatedModelType>
-            }
-          | {
-              serializer?: SerializerType
-            }
-      : AssociatedModelType extends ViewModel
-        ?
-            | {
-                viewModelClass: ViewModelClass
-                serializerKey?: DreamOrViewModelSerializerKey<AssociatedModelType>
-              }
-            | {
-                serializer: SerializerType
-              }
-        : {
-            serializer: SerializerType
-          },
-    BaseOptions = {
-      as?: string
-    },
-  >(name: AttributeName, options?: BaseOptions & SerializerOptions) {
     this.attributes.push({
       type: 'rendersMany',
-      name: name as any,
+      name,
       options: options ?? {},
     })
 

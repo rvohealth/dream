@@ -11,7 +11,8 @@ export default async function importSerializers(
   serializersPath: string,
   serializerImportCb: (path: string) => Promise<any>
 ): Promise<Record<string, DreamModelSerializerType | SimpleObjectSerializerType>> {
-  if (_serializers) return _serializers
+  // `DreamApp.init` registers an empty set for an app that has loaded none yet
+  if (_serializers && Object.keys(_serializers).length) return _serializers
 
   const serializerClasses = await DreamImporter.importSerializers(serializersPath, serializerImportCb)
   _serializers = {}

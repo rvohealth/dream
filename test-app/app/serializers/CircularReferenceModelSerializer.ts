@@ -5,4 +5,4 @@ export const CircularReferenceModelSummarySerializer = (circularReferenceModel: 
   DreamSerializer(CircularReferenceModel, circularReferenceModel).attribute('id')
 
 export const CircularReferenceModelSerializer = (circularReferenceModel: CircularReferenceModel) =>
-  CircularReferenceModelSummarySerializer(circularReferenceModel).rendersMany('child')
+  CircularReferenceModelSummarySerializer(circularReferenceModel).rendersOne('child')
