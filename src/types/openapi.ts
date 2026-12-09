@@ -34,6 +34,7 @@ export type OpenapiSchemaBodyShorthand<Refs extends OpenapiShorthandRefs = Opena
   | OpenapiSchemaNumber
   | OpenapiSchemaNull // no shorthand for type: null
   | OpenapiSchemaShorthandPrimitiveGeneric
+  | OpenapiSchemaShorthandPrimitiveArray
   | OpenapiSchemaShorthandExpressionAnyOf<Refs>
   | OpenapiSchemaShorthandExpressionOneOf<Refs>
   | OpenapiSchemaShorthandExpressionAllOf<Refs>
@@ -234,7 +235,19 @@ export type CommonOpenapiSchemaObjectFields<T> = OpenapiSchemaCommonFields<
   }
 >
 
-export type OpenapiSchemaArray = OpenapiSchemaCommonFields<{
+/**
+ * The fields of a schema whose value is an array: the limits on its elements
+ * and the common fields.
+ */
+export type CommonOpenapiSchemaArrayFields<T> = OpenapiSchemaCommonFields<
+  T & {
+    minItems?: number
+    maxItems?: number
+    uniqueItems?: boolean
+  }
+>
+
+export type OpenapiSchemaArray = CommonOpenapiSchemaArrayFields<{
   type: 'array' | ['array', 'null'] | ['null', 'array']
   items:
     | OpenapiSchemaBody
@@ -244,7 +257,7 @@ export type OpenapiSchemaArray = OpenapiSchemaCommonFields<{
 }>
 
 export type OpenapiSchemaArrayShorthand<Refs extends OpenapiShorthandRefs = OpenapiShorthandRefs> =
-  OpenapiSchemaCommonFields<{
+  CommonOpenapiSchemaArrayFields<{
     type: 'array' | ['array', 'null'] | ['null', 'array']
     items: OpenapiSchemaBodyShorthand<Refs>
   }>
@@ -259,6 +272,13 @@ export type OpenapiSchemaPrimitiveGeneric = OpenapiSchemaCommonFields<{
 
 export type OpenapiSchemaShorthandPrimitiveGeneric = OpenapiSchemaCommonFields<{
   type: OpenapiShorthandPrimitiveTypes
+}>
+
+/**
+ * A schema whose `type` is an array shorthand, such as `'string[]'`.
+ */
+export type OpenapiSchemaShorthandPrimitiveArray = CommonOpenapiSchemaArrayFields<{
+  type: OpenapiShorthandPrimitiveArrayTypes
 }>
 
 export interface OpenapiSchemaPropertiesShorthand<Refs extends OpenapiShorthandRefs = OpenapiShorthandRefs> {
@@ -289,6 +309,13 @@ export type OpenapiShorthandPrimitiveTypes =
   | OpenapiShorthandPrimitiveBaseTypes
   | [OpenapiShorthandPrimitiveBaseTypes, 'null']
   | ['null', OpenapiShorthandPrimitiveBaseTypes]
+
+type OpenapiShorthandPrimitiveArrayBaseTypes = Extract<OpenapiShorthandPrimitiveBaseTypes, `${string}[]`>
+
+export type OpenapiShorthandPrimitiveArrayTypes =
+  | OpenapiShorthandPrimitiveArrayBaseTypes
+  | [OpenapiShorthandPrimitiveArrayBaseTypes, 'null']
+  | ['null', OpenapiShorthandPrimitiveArrayBaseTypes]
 
 type ObjectOrArrayPrimitiveTypes =
   | 'object'

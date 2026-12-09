@@ -92,6 +92,22 @@ describe('DreamApp#init compiles every declared shape', () => {
     expect(error.message).toContain('data/properties/oneOf must be object,boolean')
   })
 
+  it.each([
+    ['maxItems', -1, /maxItems must be >= 0/],
+    ['maxItems', 1.5, /maxItems must be integer/],
+    ['maxItems', '3', /maxItems must be integer/],
+    ['minItems', -1, /minItems must be >= 0/],
+    ['minItems', 1.5, /minItems must be integer/],
+    ['uniqueItems', 'yes', /uniqueItems must be boolean/],
+  ])('refuses an array shape whose %s is %j', async (limit, value, ajvMessage) => {
+    for (const shape of [{ type: 'array', items: { type: 'integer' } }, { type: 'integer[]' }]) {
+      const error = await bootErrorWith(jsonShapeModel({ ...shape, [limit]: value }))
+
+      expect(error.message).toContain('@deco.JSON on JsonShapeModel#jsonbData')
+      expect(error.message).toMatch(ajvMessage)
+    }
+  })
+
   it('refuses an object @deco.Virtual shape that cannot be compiled', async () => {
     const deco = new Decorators<typeof VirtualShapeModel>()
 

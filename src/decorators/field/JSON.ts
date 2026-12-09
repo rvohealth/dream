@@ -14,6 +14,7 @@ import {
   OpenapiSchemaInteger,
   OpenapiSchemaNull,
   OpenapiSchemaNumber,
+  OpenapiSchemaShorthandPrimitiveArray,
   OpenapiSchemaShorthandPrimitiveGeneric,
   OpenapiShorthandPrimitiveBaseTypes,
 } from '../../types/openapi.js'
@@ -266,8 +267,9 @@ type NonStringShorthandType =
  * `validateJsonColumnShapes` refuses at boot. A
  * string reached through a composition (an `anyOf` or `oneOf` branch) is not a
  * compile error, only refused at boot. `Exclude` takes out every member whose
- * `type` is a primitive (string, integer, number, null and the generic
- * shorthand); the non-string ones are added back.
+ * `type` is a primitive (string, integer, number, null, the generic shorthand
+ * and the array shorthands); the non-string ones, every array shorthand among
+ * them, are added back.
  */
 export type JSONColumnShape =
   | NonStringShorthandType
@@ -276,6 +278,7 @@ export type JSONColumnShape =
   | OpenapiSchemaNumber
   | OpenapiSchemaNull
   | OpenapiSchemaCommonFields<{ type: NonStringShorthandType }>
+  | OpenapiSchemaShorthandPrimitiveArray
 
 /**
  * The decorator returned by `deco.JSON(shape)`. It accepts only a class field

@@ -258,7 +258,9 @@ class OpenapiShorthandExpander {
   }
 
   /**
-   * expands an array statement and its items
+   * expands an array statement and its items, keeping only the keys Dream's
+   * OpenAPI types allow on an array (`type`, `items`, `description`,
+   * `summary`, `minItems`, `maxItems`, `uniqueItems`)
    */
   private arrayStatement(segment: OpenapiSchemaArray): OpenapiSchemaBody {
     const items = this.expand(segment.items as OpenapiShorthandSegment)
@@ -268,11 +270,13 @@ class OpenapiShorthandExpander {
       items,
     })
 
-    const description = segment.description
+    if (segment.description) data.description = segment.description
+    if (segment.summary) data.summary = segment.summary
 
-    if (description) {
-      data.description = description
-    }
+    // `0` and `false` are limits a shape may declare, so they are kept
+    if (segment.minItems !== undefined) data.minItems = segment.minItems
+    if (segment.maxItems !== undefined) data.maxItems = segment.maxItems
+    if (segment.uniqueItems !== undefined) data.uniqueItems = segment.uniqueItems
 
     return data
   }

@@ -49,6 +49,30 @@ function jsonShapesModel() {
   return JsonShapesModel
 }
 
+function arrayLimitShapesModel() {
+  const deco = new Decorators<typeof ArrayLimitShapesModel>()
+
+  class ArrayLimitShapesModel extends ApplicationModel {
+    public override get table() {
+      return 'model_for_openapi_type_specs' as const
+    }
+
+    // nullable jsonb
+    @deco.JSON({ type: 'array', items: { type: 'integer' }, minItems: 1, maxItems: 2, uniqueItems: true })
+    public jsonbData: DreamColumn<ArrayLimitShapesModel, 'jsonbData'>
+
+    // nullable jsonb[]
+    @deco.JSON({ type: 'integer[]', maxItems: 2 })
+    public favoriteJsonbs: DreamColumn<ArrayLimitShapesModel, 'favoriteJsonbs'>
+
+    @deco.Virtual({ type: 'string[]', maxItems: 2 })
+    public nicknames: string[]
+  }
+
+  processDynamicallyDefinedModels(ArrayLimitShapesModel)
+  return ArrayLimitShapesModel
+}
+
 function formattedStringShapesModel() {
   const deco = new Decorators<typeof FormattedStringShapesModel>()
 
@@ -193,6 +217,21 @@ describe('declared shapes', () => {
         })
       })
 
+      it('keeps the limits of an array shape, on the elements of an array column', () => {
+        const ArrayLimitShapesModel = arrayLimitShapesModel()
+        expect(declaredShapeSchema(ArrayLimitShapesModel, 'jsonbData')).toEqual({
+          type: ['array', 'null'],
+          items: { type: 'integer' },
+          minItems: 1,
+          maxItems: 2,
+          uniqueItems: true,
+        })
+        expect(declaredShapeSchema(ArrayLimitShapesModel, 'favoriteJsonbs')).toEqual({
+          type: ['array', 'null'],
+          items: { type: 'array', items: { type: 'integer' }, maxItems: 2 },
+        })
+      })
+
       it('wraps the expanded shape in the column’s array-ness and nullability', () => {
         const JsonShapesModel = jsonShapesModel()
 
@@ -266,6 +305,21 @@ describe('declared shapes', () => {
         isValid: false,
         errors: [{ instancePath: '/version', keyword: 'type', message: 'must be integer' }],
       })
+    })
+
+    it('fails an array outside the limits its shape declares', () => {
+      const ArrayLimitShapesModel = arrayLimitShapesModel()
+
+      expect(validateDeclaredShape(ArrayLimitShapesModel, 'jsonbData', [1, 2]).isValid).toBe(true)
+      expect(validateDeclaredShape(ArrayLimitShapesModel, 'jsonbData', [1, 2, 3])).toEqual({
+        isValid: false,
+        errors: [{ instancePath: '', keyword: 'maxItems', message: 'must NOT have more than 2 items' }],
+      })
+      expect(validateDeclaredShape(ArrayLimitShapesModel, 'jsonbData', []).isValid).toBe(false)
+      expect(validateDeclaredShape(ArrayLimitShapesModel, 'jsonbData', [1, 1]).isValid).toBe(false)
+
+      expect(validateDeclaredShape(ArrayLimitShapesModel, 'nicknames', ['a', 'b']).isValid).toBe(true)
+      expect(validateDeclaredShape(ArrayLimitShapesModel, 'nicknames', ['a', 'b', 'c']).isValid).toBe(false)
     })
 
     it('checks the value as given, without coercion', () => {

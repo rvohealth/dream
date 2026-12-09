@@ -7,6 +7,7 @@ import JSONDecoratorShapeAllowsNull from '../../../../src/errors/JSONDecoratorSh
 import ModelDeclaredShapeContainsReference from '../../../../src/errors/ModelDeclaredShapeContainsReference.js'
 import ModelDeclaredShapeIsNotAShape from '../../../../src/errors/ModelDeclaredShapeIsNotAShape.js'
 import ModelDeclaredShapeNamesUnrecognizedType from '../../../../src/errors/ModelDeclaredShapeNamesUnrecognizedType.js'
+import ValidationError from '../../../../src/errors/ValidationError.js'
 import { JSONColumnShape } from '../../../../src/decorators/field/JSON.js'
 import { DreamColumn } from '../../../../src/types/dream.js'
 import ApplicationModel from '../../../../test-app/app/models/ApplicationModel.js'
@@ -84,6 +85,33 @@ describe('@deco.JSON', () => {
     processDynamicallyDefinedModels(PrimitiveJsonModel)
 
     expect(PrimitiveJsonModel['jsonColumnShapes']).toEqual([{ column: 'jsonbData', openapi: 'string[]' }])
+  })
+
+  context('with an array shape that declares minItems, maxItems or uniqueItems', () => {
+    it('refuses to save a value outside the limits', async () => {
+      const deco = new Decorators<typeof LimitedArrayModel>()
+
+      class LimitedArrayModel extends ApplicationModel {
+        public override get table() {
+          return 'compositions' as const
+        }
+
+        public id: DreamColumn<LimitedArrayModel, 'id'>
+        public userId: DreamColumn<LimitedArrayModel, 'userId'>
+
+        @deco.JSON({ type: 'array', items: { type: 'integer' }, maxItems: 2 })
+        public metadata: DreamColumn<LimitedArrayModel, 'metadata'>
+      }
+
+      LimitedArrayModel['defineAttributeAccessors']()
+      processDynamicallyDefinedModels(LimitedArrayModel)
+
+      const user = await User.create({ email: 'fred@frewd', password: 'howyadoin', name: 'fred' })
+      // typed by the test-app column, which declares an object shape
+      const model = await LimitedArrayModel.create({ userId: user.id, metadata: [1, 2] as any })
+
+      await expect(model.update({ metadata: [1, 2, 3] as any })).rejects.toThrow(ValidationError)
+    })
   })
 
   context('on a property that is not a json/jsonb column', () => {
@@ -881,6 +909,33 @@ describe('@deco.JSON', () => {
       expect(() => processDynamicallyDefinedModels(BooleanShapeModel)).toThrow(
         /@deco\.JSON on BooleanShapeModel#jsonbData is not a shape: it is the boolean true\./
       )
+    })
+  })
+
+  // type tests are all intentionally skipped. Instead, add @ts-expect-error
+  // comments, which will become invalid if the type errors stop raising
+  context('type tests', () => {
+    it.skip('accepts minItems, maxItems and uniqueItems on every array form, and on no other shape', () => {
+      const deco = new Decorators<typeof Composition>()
+
+      deco.JSON({ type: 'array', items: { type: 'integer' }, minItems: 1, maxItems: 3, uniqueItems: true })
+      deco.JSON({ type: ['array', 'null'], items: { type: 'integer' }, maxItems: 3 })
+      deco.JSON({ type: 'integer[]', minItems: 1, maxItems: 3, uniqueItems: true })
+      deco.JSON({ type: ['string[]', 'null'], maxItems: 3 })
+      deco.JSON({ type: 'object', properties: { tags: { type: 'string[]', maxItems: 3 } } })
+
+      // @ts-expect-error only an array shape has maxItems
+      deco.JSON({ type: 'integer', maxItems: 3 })
+      // @ts-expect-error only an array shape has minItems
+      deco.JSON({ type: 'boolean', minItems: 1 })
+      // @ts-expect-error only an array shape has uniqueItems
+      deco.JSON({ type: 'json', uniqueItems: true })
+      // @ts-expect-error only an array shape has maxItems
+      deco.JSON({ type: 'object', maxItems: 3 })
+      // @ts-expect-error only an array shape has maxItems
+      deco.JSON({ anyOf: [{ type: 'integer[]' }], maxItems: 3 })
+      // @ts-expect-error maxItems is a number
+      deco.JSON({ type: 'integer[]', maxItems: '3' })
     })
   })
 })

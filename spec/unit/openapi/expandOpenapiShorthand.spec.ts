@@ -296,6 +296,128 @@ describe('expandOpenapiShorthand', () => {
       })
     })
 
+    it('preserves summary', () => {
+      expect(subject({ type: 'string[]', summary: 'hi' })).toEqual({
+        type: 'array',
+        summary: 'hi',
+        items: { type: 'string' },
+      })
+
+      expect(subject({ type: 'array', summary: 'hi', items: { type: 'string' } })).toEqual({
+        type: 'array',
+        summary: 'hi',
+        items: { type: 'string' },
+      })
+    })
+
+    context('minItems, maxItems and uniqueItems', () => {
+      it('are kept on an array and on an array shorthand, nullable or not', () => {
+        const limits = { minItems: 1, maxItems: 3, uniqueItems: true }
+        const items = { type: 'string' }
+
+        expect(subject({ type: 'array', items: { type: 'string' }, ...limits })).toEqual({
+          type: 'array',
+          items,
+          ...limits,
+        })
+        expect(subject({ type: ['array', 'null'], items: { type: 'string' }, ...limits })).toEqual({
+          type: ['array', 'null'],
+          items,
+          ...limits,
+        })
+        expect(subject({ type: 'string[]', ...limits })).toEqual({ type: 'array', items, ...limits })
+        expect(subject({ type: ['string[]', 'null'], ...limits })).toEqual({
+          type: ['array', 'null'],
+          items,
+          ...limits,
+        })
+      })
+
+      it('are kept on arrays nested in items, properties, additionalProperties and a combinator', () => {
+        expect(
+          subject({
+            type: 'object',
+            properties: {
+              grid: { type: 'array', maxItems: 2, items: { type: 'integer[]', maxItems: 3 } },
+              either: { anyOf: [{ type: 'array', items: { type: 'date' }, minItems: 1 }, { type: 'null' }] },
+            },
+            additionalProperties: { type: 'array', items: { type: 'string' }, uniqueItems: true },
+          })
+        ).toEqual({
+          type: 'object',
+          properties: {
+            grid: {
+              type: 'array',
+              maxItems: 2,
+              items: { type: 'array', items: { type: 'integer' }, maxItems: 3 },
+            },
+            either: {
+              anyOf: [
+                { type: 'array', items: { type: 'string', format: 'date' }, minItems: 1 },
+                { type: 'null' },
+              ],
+            },
+          },
+          additionalProperties: { type: 'array', items: { type: 'string' }, uniqueItems: true },
+        })
+      })
+
+      it('are kept when 0 or false', () => {
+        const limits = { minItems: 0, maxItems: 0, uniqueItems: false }
+
+        expect(subject({ type: 'array', items: { type: 'string' }, ...limits })).toEqual({
+          type: 'array',
+          items: { type: 'string' },
+          ...limits,
+        })
+        expect(subject({ type: 'string[]', ...limits })).toEqual({
+          type: 'array',
+          items: { type: 'string' },
+          ...limits,
+        })
+      })
+
+      it('are absent when the shape declares none', () => {
+        expect(Object.keys(subject({ type: 'array', items: { type: 'string' } }))).toEqual(['type', 'items'])
+      })
+
+      it('are enforced on a value', () => {
+        const expanded = subject({
+          type: 'array',
+          items: { type: 'string' },
+          minItems: 1,
+          maxItems: 2,
+          uniqueItems: true,
+        })
+
+        expect(validates(expanded, ['a', 'b'])).toBe(true)
+        expect(validates(expanded, [])).toBe(false)
+        expect(validates(expanded, ['a', 'b', 'c'])).toBe(false)
+        expect(validates(expanded, ['a', 'a'])).toBe(false)
+      })
+    })
+
+    // Psychic expands a model-declared shape again when it renders it
+    it('keeps description, summary and limits when an expanded array is expanded again', () => {
+      const fields = { description: 'days', summary: 'd', minItems: 0, maxItems: 3, uniqueItems: false }
+      const items = { type: 'string', format: 'date' }
+      const array = subject({ type: 'array', items: { type: 'date' }, ...fields })
+      const arrayShorthand = subject({ type: ['date[]', 'null'], ...fields })
+      const nested = subject({ type: 'array', maxItems: 0, items: { type: 'date[]', ...fields } })
+
+      expect(subject(array as OpenapiShorthandSegment)).toEqual({ type: 'array', items, ...fields })
+      expect(subject(arrayShorthand as OpenapiShorthandSegment)).toEqual({
+        type: ['array', 'null'],
+        items,
+        ...fields,
+      })
+      expect(subject(nested as OpenapiShorthandSegment)).toEqual({
+        type: 'array',
+        maxItems: 0,
+        items: { type: 'array', items, ...fields },
+      })
+    })
+
     it('expands primitive array shorthands', () => {
       expect(subject('string[]')).toEqual({ type: 'array', items: { type: 'string' } })
       expect(subject('boolean[]')).toEqual({ type: 'array', items: { type: 'boolean' } })
@@ -453,7 +575,7 @@ describe('expandOpenapiShorthand', () => {
       properties: {
         name: 'string',
         kind: { type: 'string', enum: ['a', 'b'] },
-        tags: { type: 'array', items: { type: 'object', properties: { at: 'date' } } },
+        tags: { type: 'array', items: { type: 'object', properties: { at: 'date' } }, maxItems: 3 },
         either: { anyOf: ['integer', { type: 'object', properties: { label: 'string' } }] },
       },
       additionalProperties: { type: 'object', properties: { count: 'integer' } },
