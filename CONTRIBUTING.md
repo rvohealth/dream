@@ -69,17 +69,16 @@ You do not need a build step before running specs. Vitest runs the TypeScript so
 | `pnpm build:test-app` | Type-checks `src`, `spec` and `test-app` together                               | Check build (Node 26)                                                                                    |
 | `pnpm spec`           | Fails if any migration is pending, then runs the full vitest suite              | Unit tests: Node 24 with Postgres 13 and 14, Node 26 with Postgres 17 and 18, sharded with `--shard=N/2` |
 
-Before you push, run all three of these and make sure each one passes:
+Before you push, run both of these and make sure each one passes:
 
 ```sh
 pnpm lint
 pnpm build:test-app
-pnpm spec
 ```
 
 - `pnpm lint` must report **zero warnings**, not only zero errors. ESLint warnings do not change the exit code, so read the summary.
-- Run the full `pnpm spec`. A targeted run does not replace it, and neither run type-checks: only `pnpm build:test-app` catches type errors.
-- `pnpm spec <file-or-directory>` runs part of the suite, for example `pnpm spec spec/unit/helpers/`.
+- You do not need to run the full `pnpm spec` before you push. CI runs it, split across parallel jobs, faster than a local run.
+- `pnpm spec <file-or-directory>` runs part of the suite, for example `pnpm spec spec/unit/helpers/`. Run the specs your change affects while you work. Specs do not type-check: only `pnpm build:test-app` catches type errors.
 - `NODE_DEBUG=sql pnpm spec` prints every query.
 - `pnpm console` opens a REPL with the test app's models loaded.
 

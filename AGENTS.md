@@ -41,17 +41,16 @@ exits successfully. No exceptions — a previous agent opened a PR with a
 TypeScript build error because they skipped this. Do not let that happen
 again.
 
-Run all three, in this order, and verify each one passes:
+Run both, in this order, and verify each one passes:
 
 ```bash
 pnpm lint
 pnpm build:test-app
-pnpm spec
 ```
 
 Rules:
 
-- **Never** push or open a PR if any of the three fail. Fix the failure first.
+- **Never** push or open a PR if either one fails. Fix the failure first.
 - **Zero lint warnings.** `pnpm lint` must exit clean — no errors _and_ no
   warnings. ESLint warnings (e.g. unused `eslint-disable` directives) do not
   fail the command's exit code on their own, so read the output: if the summary
@@ -60,9 +59,10 @@ Rules:
   followed by `pnpm format`. A PR must never introduce a new lint warning.
 - **Never** trust a previous run — re-run the gauntlet after every change you
   make in response to a failure, including formatter/lint auto-fixes.
-- `pnpm spec` (full suite) is required. Targeted `pnpm spec <path>` runs skip
-  the TypeScript compilation step and will miss type errors that
-  `pnpm build:test-app` catches — they are not a substitute.
+- **The full `pnpm spec` is not part of the gauntlet.** CI runs it, split across
+  parallel jobs, faster than a local run. Run the specs your change affects with
+  `pnpm spec <path>` while you work. They do not type-check, so they are not a
+  substitute for `pnpm build:test-app`.
 - This applies even to "trivial" changes (doc tweaks, comment changes,
   version bumps). Trivial changes have broken the build before.
 - If a command takes a long time, wait for it. Do not assume it would have
