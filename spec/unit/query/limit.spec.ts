@@ -1,3 +1,4 @@
+import Query from '../../../src/dream/Query.js'
 import ops from '../../../src/ops/index.js'
 import Composition from '../../../test-app/app/models/Composition.js'
 import CompositionAsset from '../../../test-app/app/models/CompositionAsset.js'
@@ -80,6 +81,34 @@ describe('Query#limit', () => {
         expect(results.length).toEqual(1)
         expect([compositionAsset1.id, compositionAsset2.id].includes(results[0]!.id)).toBe(true)
       })
+    })
+  })
+})
+
+// type tests intentionally skipped, since they will fail on build instead.
+context.skip('type tests', () => {
+  it('rejects limit after leftJoinPreload', () => {
+    // @ts-expect-error limit is incompatible with leftJoinPreload
+    User.query().leftJoinPreload('posts').limit(1)
+  })
+
+  context('on a Query<User, any>', () => {
+    it('accepts limit after every method it is compatible with', () => {
+      const query: Query<User, any> = User.query()
+
+      query.offset(1).limit(1)
+      query.limit(1).limit(2)
+      query.preload('posts').limit(1)
+      query.preloadFor('default').limit(1)
+      query.innerJoin('posts').limit(1)
+      query.leftJoin('posts').limit(1)
+    })
+
+    it('rejects limit after leftJoinPreload', () => {
+      const query: Query<User, any> = User.query()
+
+      // @ts-expect-error limit is incompatible with leftJoinPreload
+      query.leftJoinPreload('posts').limit(1)
     })
   })
 })

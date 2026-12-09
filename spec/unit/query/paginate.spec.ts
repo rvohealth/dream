@@ -1,4 +1,5 @@
 import DreamApp from '../../../src/dream-app/index.js'
+import Query from '../../../src/dream/Query.js'
 import CannotPaginateWithLeftJoinPreload from '../../../src/errors/pagination/CannotPaginateWithLeftJoinPreload.js'
 import CannotPaginateWithLimit from '../../../src/errors/pagination/CannotPaginateWithLimit.js'
 import CannotPaginateWithOffset from '../../../src/errors/pagination/CannotPaginateWithOffset.js'
@@ -266,12 +267,36 @@ describe('Query#paginate', () => {
 
 // type tests intentionally skipped, since they will fail on build instead.
 context.skip('type tests', () => {
-  it('rejects paginate on a Query carrying a limit or offset', async () => {
+  it('rejects paginate on a Query carrying a limit, offset or leftJoinPreload', async () => {
     // @ts-expect-error paginate is incompatible with limit
     await User.query().limit(1).paginate({ pageSize: 2, page: 1 })
     // @ts-expect-error paginate is incompatible with offset
     await User.query().offset(1).paginate({ pageSize: 2, page: 1 })
-    // without a limit or offset, paginate accepts its options
+    // @ts-expect-error paginate is incompatible with leftJoinPreload
+    await User.query().leftJoinPreload('posts').paginate({ pageSize: 2, page: 1 })
+    // without any of them, paginate accepts its options
     await User.query().paginate({ pageSize: 2, page: 1 })
+  })
+
+  context('on a Query<User, any>', () => {
+    it('accepts paginate after every method it is compatible with', async () => {
+      const query: Query<User, any> = User.query()
+
+      await query.preload('posts').paginate({ page: 1 })
+      await query.preloadFor('default').paginate({ page: 1 })
+      await query.innerJoin('posts').paginate({ page: 1 })
+      await query.leftJoin('posts').paginate({ page: 1 })
+    })
+
+    it('rejects paginate after limit, offset or leftJoinPreload', async () => {
+      const query: Query<User, any> = User.query()
+
+      // @ts-expect-error paginate is incompatible with limit
+      await query.limit(1).paginate({ page: 1 })
+      // @ts-expect-error paginate is incompatible with offset
+      await query.offset(1).paginate({ page: 1 })
+      // @ts-expect-error paginate is incompatible with leftJoinPreload
+      await query.leftJoinPreload('posts').paginate({ page: 1 })
+    })
   })
 })

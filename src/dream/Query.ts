@@ -1066,7 +1066,9 @@ export default class Query<
     TableName extends DreamInstance['table'],
     const Arr extends readonly unknown[],
     const LastArg extends VariadicLeftJoinLoadArgs<DreamInstance, DB, Schema, TableName, Arr, LastArg>,
-    Incompatible extends Q['queryTypeOpts'] extends Readonly<{ allowLeftJoinPreload: false }> ? true : false,
+    // This guard, and those on the methods below, ask whether the flag admits `true`, not whether it is
+    // `false`: on a `Query<Model, any>` a flag no call has set to `false` is `any`, which extends `false`.
+    Incompatible extends true extends Q['queryTypeOpts']['allowLeftJoinPreload'] ? false : true,
     const JoinedAssociationsCandidate = JoinedAssociationsTypeFromAssociations<
       DB,
       Schema,
@@ -1127,7 +1129,7 @@ export default class Query<
     Schema extends DreamInstance['schema'],
     TableName extends DreamInstance['table'],
     const Arr extends readonly unknown[],
-    Incompatible extends Q['queryTypeOpts'] extends Readonly<{ allowPreload: false }> ? true : false,
+    Incompatible extends true extends Q['queryTypeOpts']['allowPreload'] ? false : true,
     RetQuery = Query<
       DreamInstance,
       ExtendQueryType<
@@ -1818,7 +1820,7 @@ export default class Query<
    */
   public limit<
     Q extends Query<DreamInstance, any>,
-    Incompatible extends Q['queryTypeOpts'] extends Readonly<{ allowLimit: false }> ? true : false,
+    Incompatible extends true extends Q['queryTypeOpts']['allowLimit'] ? false : true,
     RetQuery = Query<
       DreamInstance,
       ExtendQueryType<
@@ -1856,7 +1858,7 @@ export default class Query<
    */
   public offset<
     Q extends Query<DreamInstance, any>,
-    Incompatible extends Q['queryTypeOpts'] extends Readonly<{ allowOffset: false }> ? true : false,
+    Incompatible extends true extends Q['queryTypeOpts']['allowOffset'] ? false : true,
     RetQuery = Query<
       DreamInstance,
       ExtendQueryType<
@@ -2611,7 +2613,7 @@ export default class Query<
    */
   public async paginate<
     Q extends Query<DreamInstance, any>,
-    Incompatible extends Q['queryTypeOpts'] extends Readonly<{ allowPaginate: false }> ? true : false,
+    Incompatible extends true extends Q['queryTypeOpts']['allowPaginate'] ? false : true,
   >(
     this: Q,
     opts: Incompatible extends true
@@ -2719,7 +2721,7 @@ export default class Query<
    */
   public async scrollPaginate<
     Q extends Query<DreamInstance, any>,
-    Incompatible extends Q['queryTypeOpts'] extends Readonly<{ allowPaginate: false }> ? true : false,
+    Incompatible extends true extends Q['queryTypeOpts']['allowPaginate'] ? false : true,
   >(
     this: Q,
     opts: Incompatible extends true
@@ -2812,7 +2814,7 @@ export default class Query<
    */
   public async cursorPaginate<
     Q extends Query<DreamInstance, any>,
-    Incompatible extends Q['queryTypeOpts'] extends Readonly<{ allowPaginate: false }> ? true : false,
+    Incompatible extends true extends Q['queryTypeOpts']['allowPaginate'] ? false : true,
   >(
     this: Q,
     opts: Incompatible extends true

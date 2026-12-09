@@ -1,3 +1,4 @@
+import Query from '../../../src/dream/Query.js'
 import CannotPaginateWithLeftJoinPreload from '../../../src/errors/pagination/CannotPaginateWithLeftJoinPreload.js'
 import CannotPaginateWithLimit from '../../../src/errors/pagination/CannotPaginateWithLimit.js'
 import CannotPaginateWithOffset from '../../../src/errors/pagination/CannotPaginateWithOffset.js'
@@ -797,6 +798,40 @@ describe('Query#cursorPaginate', () => {
       await expect(async () => {
         await User.leftJoinPreload('pets').cursorPaginate({ pageSize: 2, cursor: undefined } as any)
       }).rejects.toThrow(CannotPaginateWithLeftJoinPreload)
+    })
+  })
+})
+
+// type tests intentionally skipped, since they will fail on build instead.
+context.skip('type tests', () => {
+  it('rejects cursorPaginate after limit, offset or leftJoinPreload', async () => {
+    // @ts-expect-error cursorPaginate is incompatible with limit
+    await User.query().limit(1).cursorPaginate({ cursor: undefined })
+    // @ts-expect-error cursorPaginate is incompatible with offset
+    await User.query().offset(1).cursorPaginate({ cursor: undefined })
+    // @ts-expect-error cursorPaginate is incompatible with leftJoinPreload
+    await User.query().leftJoinPreload('posts').cursorPaginate({ cursor: undefined })
+  })
+
+  context('on a Query<User, any>', () => {
+    it('accepts cursorPaginate after every method it is compatible with', async () => {
+      const query: Query<User, any> = User.query()
+
+      await query.preload('posts').cursorPaginate({ cursor: undefined })
+      await query.preloadFor('default').cursorPaginate({ cursor: undefined })
+      await query.innerJoin('posts').cursorPaginate({ cursor: undefined })
+      await query.leftJoin('posts').cursorPaginate({ cursor: undefined })
+    })
+
+    it('rejects cursorPaginate after limit, offset or leftJoinPreload', async () => {
+      const query: Query<User, any> = User.query()
+
+      // @ts-expect-error cursorPaginate is incompatible with limit
+      await query.limit(1).cursorPaginate({ cursor: undefined })
+      // @ts-expect-error cursorPaginate is incompatible with offset
+      await query.offset(1).cursorPaginate({ cursor: undefined })
+      // @ts-expect-error cursorPaginate is incompatible with leftJoinPreload
+      await query.leftJoinPreload('posts').cursorPaginate({ cursor: undefined })
     })
   })
 })
