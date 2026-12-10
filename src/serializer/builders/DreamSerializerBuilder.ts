@@ -20,25 +20,32 @@ import SerializerRenderer, { SerializerRendererOpts } from '../SerializerRendere
 
 export type DreamPropertiesToExclude = keyof Dream | 'serializers'
 
-// Without an explicit model type, `rendersOne`, `rendersMany` and `delegatedAttribute` accept the
-// names of the class the serializer is built for and the names of the record it renders. The two
-// differ where an STI child's serializer extends its base model's: the class is typed as the base
-// model, the record as the child.
-
-type NamesOfClass<ClassDataType> = Exclude<keyof ClassDataType, DreamPropertiesToExclude>
-
-// a record typed `any` adds no names, since it would otherwise add every name
-type NamesOfRecord<RecordDataType> = 0 extends 1 & RecordDataType
+// The names only the record has, where its model extends the serializer's class, as in an STI child's
+// serializer that extends its base model's: the class is typed as the base model, the record as the
+// child. A record typed `any` or `null` (`never` here) adds none, since `keyof` either is every name.
+type NamesOnlyRecordHas<ClassDataType, RecordDataType> = 0 extends 1 & RecordDataType
   ? never
-  : Exclude<keyof RecordDataType, DreamPropertiesToExclude>
+  : [RecordDataType] extends [never]
+    ? never
+    : [RecordDataType] extends [ClassDataType]
+      ? Exclude<keyof RecordDataType, keyof ClassDataType | DreamPropertiesToExclude>
+      : never
 
-// The type to read a property from. The class comes first because the record's type is still an
-// unresolved type parameter inside a generic base serializer, so nothing could be read from it there.
-type DataTypeWithProperty<PropertyName, ClassDataType, RecordDataType> = [PropertyName] extends [
-  keyof ClassDataType,
-]
-  ? ClassDataType
-  : RecordDataType
+// The arguments of the overload that accepts those names. With no name to infer, `AttributeName` is
+// `never` and the overload takes three arguments, which no call has. That leaves the call to the next
+// overload, so a serializer whose record adds no names has only that one's errors and completions, and
+// a name being typed in an editor is completed from both.
+type RecordOverloadArgs<AttributeName, Names, Args> = [AttributeName] extends [never]
+  ? [name: Names, options: never, unused: never]
+  : Args
+
+// The class comes first because the record's type is still an unresolved type parameter inside a
+// generic base serializer, so nothing could be read from it there.
+type TypeOfProperty<PropertyName, ClassDataType, RecordDataType> = PropertyName extends keyof ClassDataType
+  ? ClassDataType[PropertyName]
+  : PropertyName extends keyof RecordDataType
+    ? RecordDataType[PropertyName]
+    : never
 
 export default class DreamSerializerBuilder<
   DataTypeForOpenapi extends typeof Dream,
@@ -247,17 +254,17 @@ export default class DreamSerializerBuilder<
       ? InstanceType<DataTypeForOpenapi>
       : ProvidedModelType,
     TargetName extends ProvidedTargetName extends undefined
-      ? NamesOfClass<ActualDataType> | NamesOfRecord<DataType>
+      ?
+          | Exclude<keyof ActualDataType, DreamPropertiesToExclude>
+          | NamesOnlyRecordHas<InstanceType<DataTypeForOpenapi>, DataType>
       : ProvidedTargetName & keyof ActualDataType = ProvidedTargetName extends undefined
-      ? NamesOfClass<ActualDataType> | NamesOfRecord<DataType>
+      ?
+          | Exclude<keyof ActualDataType, DreamPropertiesToExclude>
+          | NamesOnlyRecordHas<InstanceType<DataTypeForOpenapi>, DataType>
       : ProvidedTargetName & keyof ActualDataType,
     //
 
-    AssociatedModelType = Exclude<
-      DataTypeWithProperty<TargetName, ActualDataType, DataType>[TargetName &
-        keyof DataTypeWithProperty<TargetName, ActualDataType, DataType>],
-      null
-    >,
+    AssociatedModelType = Exclude<TypeOfProperty<TargetName, ActualDataType, DataType>, null>,
     TargetAttributeName extends AssociatedModelType extends object
       ? Exclude<keyof AssociatedModelType, DreamPropertiesToExclude> & string
       : never = AssociatedModelType extends object
@@ -459,6 +466,20 @@ export default class DreamSerializerBuilder<
    * User.preloadFor('default').preload('ratings')
    * ```
    */
+
+  // a property only the record has, as in an STI child's serializer that extends its base model's
+  public rendersOne<
+    AttributeName extends NamesOnlyRecordHas<InstanceType<DataTypeForOpenapi>, DataType> &
+      keyof DataType = never,
+  >(
+    ...args: RecordOverloadArgs<
+      AttributeName,
+      NamesOnlyRecordHas<InstanceType<DataTypeForOpenapi>, DataType>,
+      RendersOneArgs<DataType, AttributeName>
+    >
+  ): this
+
+  // a property of the serializer's class, or of the model given as the type argument
   public rendersOne<
     ProvidedModelType = undefined,
     ProvidedAttributeName extends ProvidedModelType extends undefined
@@ -472,16 +493,13 @@ export default class DreamSerializerBuilder<
       ? InstanceType<DataTypeForOpenapi>
       : ProvidedModelType,
     AttributeName extends ProvidedAttributeName extends undefined
-      ? NamesOfClass<ActualDataType> | NamesOfRecord<DataType>
+      ? Exclude<keyof ActualDataType, DreamPropertiesToExclude>
       : ProvidedAttributeName & keyof ActualDataType = ProvidedAttributeName extends undefined
-      ? NamesOfClass<ActualDataType> | NamesOfRecord<DataType>
+      ? Exclude<keyof ActualDataType, DreamPropertiesToExclude>
       : ProvidedAttributeName & keyof ActualDataType,
-  >(
-    ...args: RendersOneArgs<
-      DataTypeWithProperty<AttributeName, ActualDataType, DataType>,
-      AttributeName & keyof DataTypeWithProperty<AttributeName, ActualDataType, DataType>
-    >
-  ) {
+  >(...args: RendersOneArgs<ActualDataType, AttributeName>): this
+
+  public rendersOne(...args: unknown[]) {
     const [name, options] = args as [name: any, options?: any]
 
     this.attributes.push({
@@ -539,6 +557,20 @@ export default class DreamSerializerBuilder<
    * .rendersMany('rooms', { serializerKey: 'forGuests', as: 'guestRooms' })
    * ```
    */
+
+  // a property only the record has, as in an STI child's serializer that extends its base model's
+  public rendersMany<
+    AttributeName extends NamesOnlyRecordHas<InstanceType<DataTypeForOpenapi>, DataType> &
+      keyof DataType = never,
+  >(
+    ...args: RecordOverloadArgs<
+      AttributeName,
+      NamesOnlyRecordHas<InstanceType<DataTypeForOpenapi>, DataType>,
+      RendersManyArgs<DataType, AttributeName>
+    >
+  ): this
+
+  // a property of the serializer's class, or of the model given as the type argument
   public rendersMany<
     ProvidedModelType = undefined,
     ProvidedAttributeName extends ProvidedModelType extends undefined
@@ -552,16 +584,13 @@ export default class DreamSerializerBuilder<
       ? InstanceType<DataTypeForOpenapi>
       : ProvidedModelType,
     AttributeName extends ProvidedAttributeName extends undefined
-      ? NamesOfClass<ActualDataType> | NamesOfRecord<DataType>
+      ? Exclude<keyof ActualDataType, DreamPropertiesToExclude>
       : ProvidedAttributeName & keyof ActualDataType = ProvidedAttributeName extends undefined
-      ? NamesOfClass<ActualDataType> | NamesOfRecord<DataType>
+      ? Exclude<keyof ActualDataType, DreamPropertiesToExclude>
       : ProvidedAttributeName & keyof ActualDataType,
-  >(
-    ...args: RendersManyArgs<
-      DataTypeWithProperty<AttributeName, ActualDataType, DataType>,
-      AttributeName & keyof DataTypeWithProperty<AttributeName, ActualDataType, DataType>
-    >
-  ) {
+  >(...args: RendersManyArgs<ActualDataType, AttributeName>): this
+
+  public rendersMany(...args: unknown[]) {
     const [name, options] = args as [name: any, options?: any]
 
     this.attributes.push({
