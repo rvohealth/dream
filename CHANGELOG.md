@@ -1,3 +1,7 @@
+## 2.50.3
+
+- **In a serializer that extends its STI base model's serializer, `rendersOne`, `rendersMany` and `delegatedAttribute` now accept the child model's own properties without a type argument.** With `RoomSerializer` declared as `<T extends Room>(StiChildClass: typeof Room, room: T) => DreamSerializer(StiChildClass ?? Room, room)`, a `Bedroom` serializer can call `RoomSerializer(Bedroom, bedroom).rendersMany('bedTypes', { serializer: BedTypeSerializer })`. That was a compile error unless the model was named, as in `.rendersMany<Bedroom>('bedTypes', ...)`, though `.attribute('bedTypes', ...)` already accepted the property. A type argument still compiles and can be removed. A name that neither model has is still a compile error, as are the options and the method that do not fit the property. This changes types only.
+
 ## 2.50.2
 
 - **Models and serializers are now imported one file at a time, which stops a spec run on Vitest from evaluating a model or serializer file twice.** `load('models', ...)` and `load('serializers', ...)` called the import callback for every file at once. Vitest's module runner evaluates a file a second time when the file is fetched for the first time by its absolute path, as the import callback fetches it, while a static import in another file is fetching it too. The app then held two copies of the class that file exports: Dream registered one, and every file that imports the class statically received the other.

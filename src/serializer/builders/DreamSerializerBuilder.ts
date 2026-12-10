@@ -20,6 +20,26 @@ import SerializerRenderer, { SerializerRendererOpts } from '../SerializerRendere
 
 export type DreamPropertiesToExclude = keyof Dream | 'serializers'
 
+// Without an explicit model type, `rendersOne`, `rendersMany` and `delegatedAttribute` accept the
+// names of the class the serializer is built for and the names of the record it renders. The two
+// differ where an STI child's serializer extends its base model's: the class is typed as the base
+// model, the record as the child.
+
+type NamesOfClass<ClassDataType> = Exclude<keyof ClassDataType, DreamPropertiesToExclude>
+
+// a record typed `any` adds no names, since it would otherwise add every name
+type NamesOfRecord<RecordDataType> = 0 extends 1 & RecordDataType
+  ? never
+  : Exclude<keyof RecordDataType, DreamPropertiesToExclude>
+
+// The type to read a property from. The class comes first because the record's type is still an
+// unresolved type parameter inside a generic base serializer, so nothing could be read from it there.
+type DataTypeWithProperty<PropertyName, ClassDataType, RecordDataType> = [PropertyName] extends [
+  keyof ClassDataType,
+]
+  ? ClassDataType
+  : RecordDataType
+
 export default class DreamSerializerBuilder<
   DataTypeForOpenapi extends typeof Dream,
   MaybeNullDataType extends Dream | null,
@@ -227,13 +247,17 @@ export default class DreamSerializerBuilder<
       ? InstanceType<DataTypeForOpenapi>
       : ProvidedModelType,
     TargetName extends ProvidedTargetName extends undefined
-      ? Exclude<keyof ActualDataType, DreamPropertiesToExclude>
+      ? NamesOfClass<ActualDataType> | NamesOfRecord<DataType>
       : ProvidedTargetName & keyof ActualDataType = ProvidedTargetName extends undefined
-      ? Exclude<keyof ActualDataType, DreamPropertiesToExclude>
+      ? NamesOfClass<ActualDataType> | NamesOfRecord<DataType>
       : ProvidedTargetName & keyof ActualDataType,
     //
 
-    AssociatedModelType = Exclude<ActualDataType[TargetName], null>,
+    AssociatedModelType = Exclude<
+      DataTypeWithProperty<TargetName, ActualDataType, DataType>[TargetName &
+        keyof DataTypeWithProperty<TargetName, ActualDataType, DataType>],
+      null
+    >,
     TargetAttributeName extends AssociatedModelType extends object
       ? Exclude<keyof AssociatedModelType, DreamPropertiesToExclude> & string
       : never = AssociatedModelType extends object
@@ -448,11 +472,16 @@ export default class DreamSerializerBuilder<
       ? InstanceType<DataTypeForOpenapi>
       : ProvidedModelType,
     AttributeName extends ProvidedAttributeName extends undefined
-      ? Exclude<keyof ActualDataType, DreamPropertiesToExclude>
+      ? NamesOfClass<ActualDataType> | NamesOfRecord<DataType>
       : ProvidedAttributeName & keyof ActualDataType = ProvidedAttributeName extends undefined
-      ? Exclude<keyof ActualDataType, DreamPropertiesToExclude>
+      ? NamesOfClass<ActualDataType> | NamesOfRecord<DataType>
       : ProvidedAttributeName & keyof ActualDataType,
-  >(...args: RendersOneArgs<ActualDataType, AttributeName>) {
+  >(
+    ...args: RendersOneArgs<
+      DataTypeWithProperty<AttributeName, ActualDataType, DataType>,
+      AttributeName & keyof DataTypeWithProperty<AttributeName, ActualDataType, DataType>
+    >
+  ) {
     const [name, options] = args as [name: any, options?: any]
 
     this.attributes.push({
@@ -523,11 +552,16 @@ export default class DreamSerializerBuilder<
       ? InstanceType<DataTypeForOpenapi>
       : ProvidedModelType,
     AttributeName extends ProvidedAttributeName extends undefined
-      ? Exclude<keyof ActualDataType, DreamPropertiesToExclude>
+      ? NamesOfClass<ActualDataType> | NamesOfRecord<DataType>
       : ProvidedAttributeName & keyof ActualDataType = ProvidedAttributeName extends undefined
-      ? Exclude<keyof ActualDataType, DreamPropertiesToExclude>
+      ? NamesOfClass<ActualDataType> | NamesOfRecord<DataType>
       : ProvidedAttributeName & keyof ActualDataType,
-  >(...args: RendersManyArgs<ActualDataType, AttributeName>) {
+  >(
+    ...args: RendersManyArgs<
+      DataTypeWithProperty<AttributeName, ActualDataType, DataType>,
+      AttributeName & keyof DataTypeWithProperty<AttributeName, ActualDataType, DataType>
+    >
+  ) {
     const [name, options] = args as [name: any, options?: any]
 
     this.attributes.push({

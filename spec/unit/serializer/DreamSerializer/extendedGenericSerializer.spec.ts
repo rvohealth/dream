@@ -1,4 +1,5 @@
 import DreamSerializer from '../../../../src/serializer/DreamSerializer.js'
+import ObjectSerializer from '../../../../src/serializer/ObjectSerializer.js'
 import Balloon from '../../../../test-app/app/models/Balloon.js'
 import Mylar from '../../../../test-app/app/models/Balloon/Mylar.js'
 import BalloonLine from '../../../../test-app/app/models/BalloonLine.js'
@@ -34,6 +35,130 @@ describe('extending a generic DreamSerializer', () => {
           type: 'HeartRating',
         },
       ],
+    })
+  })
+
+  context('when the descendant model has properties the base model does not', () => {
+    interface Stripe {
+      color: string
+    }
+
+    interface Knot {
+      style: string
+    }
+
+    class StripedMylar extends Mylar {
+      public stripes: Stripe[]
+      public knot: Knot | null
+    }
+
+    const StripeSerializer = (data: Stripe) =>
+      ObjectSerializer(data).attribute('color', { openapi: 'string' })
+
+    const KnotSerializer = (data: Knot | null) =>
+      ObjectSerializer(data).attribute('style', { openapi: 'string' })
+
+    const BaseSerializer = <T extends Balloon>(StiChildClass: typeof Balloon, data: T) =>
+      DreamSerializer(StiChildClass ?? Balloon, data)
+        .attribute('color')
+        .delegatedAttribute('balloonLine', 'material')
+        .rendersOne('balloonLine', { serializerKey: 'summary' })
+        .rendersMany('heartRatings')
+
+    it('renders them with rendersMany, rendersOne and delegatedAttribute, without a type argument', () => {
+      const MySerializer = (data: StripedMylar) =>
+        BaseSerializer(StripedMylar, data)
+          .rendersMany('stripes', { serializer: StripeSerializer })
+          .rendersOne('knot', { serializer: KnotSerializer })
+          .delegatedAttribute('knot', 'style', { as: 'knotStyle', openapi: 'string' })
+
+      const balloon = StripedMylar.new({ color: 'blue' })
+      balloon.balloonLine = BalloonLine.new({ material: 'nylon' })
+      balloon.heartRatings = []
+      balloon.stripes = [{ color: 'red' }, { color: 'green' }]
+      balloon.knot = { style: 'bowline' }
+
+      expect(MySerializer(balloon).render()).toEqual({
+        color: 'blue',
+        material: 'nylon',
+        balloonLine: { material: 'nylon' },
+        heartRatings: [],
+        stripes: [{ color: 'red' }, { color: 'green' }],
+        knot: { style: 'bowline' },
+        knotStyle: 'bowline',
+      })
+    })
+
+    // type tests are all intentionally skipped. Instead, add @ts-expect-error
+    // comments, which will become invalid if the type errors stop raising
+    context('type tests', () => {
+      it.skip('still accepts the base model properties, and the model type argument', () => {
+        const serializer = BaseSerializer(StripedMylar, StripedMylar.new())
+
+        serializer.rendersMany('heartRatings')
+        serializer.rendersMany<StripedMylar>('stripes', { serializer: StripeSerializer })
+        serializer.rendersOne('balloonLine')
+        serializer.rendersOne<StripedMylar>('knot', { serializer: KnotSerializer })
+        serializer.delegatedAttribute('balloonLine', 'material')
+        serializer.delegatedAttribute<StripedMylar>('knot', 'style', { openapi: 'string' })
+      })
+
+      it.skip('refuses what it refuses for the properties of the base model', () => {
+        const serializer = BaseSerializer(StripedMylar, StripedMylar.new())
+
+        // @ts-expect-error neither model has a property by that name
+        serializer.rendersMany('invalid', { serializer: StripeSerializer })
+        // @ts-expect-error `serializer` is required for a property that is not an association
+        serializer.rendersMany('stripes')
+        // @ts-expect-error a property typed as a single value
+        serializer.rendersMany('knot', { serializer: KnotSerializer })
+        // @ts-expect-error the type argument names a model without the property
+        serializer.rendersMany<Balloon>('stripes', { serializer: StripeSerializer })
+
+        // @ts-expect-error neither model has a property by that name
+        serializer.rendersOne('invalid', { serializer: KnotSerializer })
+        // @ts-expect-error `serializer` is required for a property that is not an association
+        serializer.rendersOne('knot')
+        // @ts-expect-error a property typed as an array
+        serializer.rendersOne('stripes', { serializer: StripeSerializer })
+        // @ts-expect-error the associated model has no serializer by that key
+        serializer.rendersOne('balloonLine', { serializerKey: 'invalidKey' })
+
+        // @ts-expect-error neither model has a property by that name
+        serializer.delegatedAttribute('invalid', 'style', { openapi: 'string' })
+        // @ts-expect-error the target has no property by that name
+        serializer.delegatedAttribute('knot', 'invalid', { openapi: 'string' })
+        // @ts-expect-error `openapi` is required when the target is not a model
+        serializer.delegatedAttribute('knot', 'style')
+      })
+
+      it.skip('accepts only the class properties when the data is typed as any', () => {
+        const serializer = DreamSerializer(Balloon, null as any)
+
+        serializer.rendersMany('heartRatings')
+        serializer.rendersOne('balloonLine')
+        serializer.delegatedAttribute('balloonLine', 'material')
+
+        // @ts-expect-error the class has no property by that name
+        serializer.rendersMany('invalid', { serializer: StripeSerializer })
+        // @ts-expect-error the class has no property by that name
+        serializer.rendersOne('invalid', { serializer: KnotSerializer })
+        // @ts-expect-error the class has no property by that name
+        serializer.delegatedAttribute('invalid', 'style', { openapi: 'string' })
+      })
+
+      it.skip('refuses an unknown name inside a generic base serializer', () => {
+        return <T extends Balloon>(data: T) => {
+          const serializer = DreamSerializer(Balloon, data)
+
+          // @ts-expect-error the model has no property by that name
+          serializer.rendersMany('invalid', { serializer: StripeSerializer })
+          // @ts-expect-error the model has no property by that name
+          serializer.rendersOne('invalid', { serializer: KnotSerializer })
+          // @ts-expect-error the model has no property by that name
+          serializer.delegatedAttribute('invalid', 'style', { openapi: 'string' })
+        }
+      })
     })
   })
 })
