@@ -168,6 +168,64 @@ jobs:
       - run: pnpm build
       - run: pnpm build:test-app
 
+  type-footprint:
+    name: Type footprint
+    runs-on: ubuntu-latest
+    env:
+      # The pull request fails when type-checking it makes the compiler create more than this many
+      # times the types, or type instantiations, that type-checking its base commit does.
+      MAX_TYPE_FOOTPRINT_RATIO: "1.5"
+      TYPE_FOOTPRINT_TSCONFIG: ./tsconfig.esm.build.test-app.json
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: head
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "26"
+
+      - run: corepack enable
+
+      - run: pnpm install --frozen-lockfile
+        working-directory: base
+      - run: pnpm install --frozen-lockfile
+        working-directory: head
+
+      - name: Type-check the base commit
+        working-directory: base
+        run: pnpm tsc -p "$TYPE_FOOTPRINT_TSCONFIG" --noEmit --extendedDiagnostics | tee "$RUNNER_TEMP/base-diagnostics.txt"
+      - name: Type-check the pull request
+        working-directory: head
+        run: pnpm tsc -p "$TYPE_FOOTPRINT_TSCONFIG" --noEmit --extendedDiagnostics | tee "$RUNNER_TEMP/head-diagnostics.txt"
+
+      - name: Compare type footprints
+        run: |
+          # Types and Instantiations are the compiler's own counters from --extendedDiagnostics. They
+          # are the same on every run of the same code, unlike its memory figure, and memory follows them.
+          with_commas() {
+            awk -v n="$1" 'BEGIN { rest = ""; while (length(n) > 3) { rest = "," substr(n, length(n) - 2) rest; n = substr(n, 1, length(n) - 3) }; print n rest }'
+          }
+          failed=0
+          for metric in Types Instantiations; do
+            base=$(awk -F': *' -v metric="$metric" '$1 == metric { print $2 }' "$RUNNER_TEMP/base-diagnostics.txt")
+            head=$(awk -F': *' -v metric="$metric" '$1 == metric { print $2 }' "$RUNNER_TEMP/head-diagnostics.txt")
+            if ! [[ "$base" =~ ^[1-9][0-9]*$ && "$head" =~ ^[1-9][0-9]*$ ]]; then
+              echo "::error::Could not read $metric from the compiler's diagnostics (base: '$base', pull request: '$head')."
+              exit 1
+            fi
+            ratio=$(awk -v base="$base" -v head="$head" 'BEGIN { printf "%.3f", head / base }')
+            echo "$metric: base $(with_commas "$base"), pull request $(with_commas "$head"), ratio $ratio (limit $MAX_TYPE_FOOTPRINT_RATIO)"
+            if awk -v base="$base" -v head="$head" -v max="$MAX_TYPE_FOOTPRINT_RATIO" 'BEGIN { exit !(head > base * max) }'; then
+              echo "::error::$metric grew from $(with_commas "$base") to $(with_commas "$head"), $ratio times the base commit and over the limit of $MAX_TYPE_FOOTPRINT_RATIO times."
+              failed=1
+            fi
+          done
+          exit "$failed"
+
   check-no-sync-diff:
     name: Ensure no sync diffs
     runs-on: ubuntu-latest
