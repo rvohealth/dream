@@ -1500,19 +1500,27 @@ export default class KyselyQueryDriver<DreamInstance extends Dream> extends Quer
     // if rating.rateable_id === loadedAssociation.primaryKeyvalue
     //  rating.rateable = loadedAssociation
 
+    // A nested preload can hand this level several copies of one Dream, so each
+    // primary key maps to every Dream that has it, and each copy receives the rows.
+    const dreamsByPrimaryKey = new Map<unknown, Dream[]>()
+    dreams.forEach(dream => {
+      const primaryKeyValue = dream.primaryKeyValue()
+      const dreamsWithPrimaryKey = dreamsByPrimaryKey.get(primaryKeyValue)
+      if (dreamsWithPrimaryKey === undefined) dreamsByPrimaryKey.set(primaryKeyValue, [dream])
+      else dreamsWithPrimaryKey.push(dream)
+    })
+
     preloadedDreamsAndWhatTheyPointTo.forEach(preloadedDreamAndWhatItPointsTo => {
-      dreams
-        .filter(dream => dream.primaryKeyValue() === preloadedDreamAndWhatItPointsTo.pointsToPrimaryKey)
-        .forEach((dream: any) => {
-          if (association.type === 'HasMany') {
-            dream[associationBackingProperty].push(preloadedDreamAndWhatItPointsTo.dream)
-          } else {
-            // in a HasOne context, order clauses will be applied in advance,
-            // prior to hydration. Considering, we only want to set the first
-            // result and ignore other results, so we will use ||= to set.
-            dream[associationBackingProperty] ||= preloadedDreamAndWhatItPointsTo.dream
-          }
-        })
+      dreamsByPrimaryKey.get(preloadedDreamAndWhatItPointsTo.pointsToPrimaryKey)?.forEach((dream: any) => {
+        if (association.type === 'HasMany') {
+          dream[associationBackingProperty].push(preloadedDreamAndWhatItPointsTo.dream)
+        } else {
+          // in a HasOne context, order clauses will be applied in advance,
+          // prior to hydration. Considering, we only want to set the first
+          // result and ignore other results, so we will use ||= to set.
+          dream[associationBackingProperty] ||= preloadedDreamAndWhatItPointsTo.dream
+        }
+      })
     })
 
     if (association.type === 'HasMany') {
@@ -3680,13 +3688,24 @@ export default class KyselyQueryDriver<DreamInstance extends Dream> extends Quer
       //////////////////////////////////////////////////////////////////////////////////////////////
       // Associate each loaded association with each dream based on primary key and foreign key type
       //////////////////////////////////////////////////////////////////////////////////////////////
+      const foreignKey = association.foreignKey()
+      const foreignKeyTypeField = association.foreignKeyTypeField()
+
+      // Several Dreams can share one foreign key value, so each value maps to every
+      // Dream that has it. Those Dreams may point to different target types, so each
+      // one's foreign key type is still compared with the loaded row's type.
+      const dreamsByForeignKey = new Map<unknown, Dream[]>()
+      dreams.forEach((dream: any) => {
+        const foreignKeyValue = dream[foreignKey]
+        const dreamsWithForeignKey = dreamsByForeignKey.get(foreignKeyValue)
+        if (dreamsWithForeignKey === undefined) dreamsByForeignKey.set(foreignKeyValue, [dream])
+        else dreamsWithForeignKey.push(dream)
+      })
+
       for (const loadedAssociation of loadedAssociations) {
-        dreams
-          .filter(
-            (dream: any) =>
-              dream[association.foreignKeyTypeField()] === loadedAssociation.referenceTypeString &&
-              dream[association.foreignKey()] === association.primaryKeyValue(loadedAssociation)
-          )
+        dreamsByForeignKey
+          .get(association.primaryKeyValue(loadedAssociation))
+          ?.filter((dream: any) => dream[foreignKeyTypeField] === loadedAssociation.referenceTypeString)
           .forEach((dream: any) => {
             dream[association.as] = loadedAssociation
           })
