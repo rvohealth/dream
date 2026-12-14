@@ -1510,17 +1510,25 @@ export default class KyselyQueryDriver<DreamInstance extends Dream> extends Quer
       else dreamsWithPrimaryKey.push(dream)
     })
 
-    preloadedDreamsAndWhatTheyPointTo.forEach(preloadedDreamAndWhatItPointsTo => {
-      dreamsByPrimaryKey.get(preloadedDreamAndWhatItPointsTo.pointsToPrimaryKey)?.forEach((dream: any) => {
-        if (association.type === 'HasMany') {
-          dream[associationBackingProperty].push(preloadedDreamAndWhatItPointsTo.dream)
-        } else {
-          // in a HasOne context, order clauses will be applied in advance,
-          // prior to hydration. Considering, we only want to set the first
-          // result and ignore other results, so we will use ||= to set.
-          dream[associationBackingProperty] ||= preloadedDreamAndWhatItPointsTo.dream
-        }
-      })
+    preloadedDreamsAndWhatTheyPointTo.forEach(({ dream: preloadedDream, pointsToPrimaryKey }) => {
+      const dreamsWithPrimaryKey = dreamsByPrimaryKey.get(pointsToPrimaryKey)
+      if (dreamsWithPrimaryKey === undefined) return
+
+      if (association.type === 'HasMany') {
+        dreamsWithPrimaryKey.forEach((dream: any) => {
+          dream[associationBackingProperty].push(preloadedDream)
+        })
+      } else {
+        // in a HasOne context, order clauses will be applied in advance,
+        // prior to hydration. Considering, we only want to set the first
+        // result and ignore other results, so we will use ||= to set.
+        dreamsWithPrimaryKey.forEach((dream: any) => {
+          dream[associationBackingProperty] ||= preloadedDream
+        })
+        // Every copy in this bucket now holds the first row for its key, so later
+        // rows for that key would change nothing; dropping the bucket skips them.
+        dreamsByPrimaryKey.delete(pointsToPrimaryKey)
+      }
     })
 
     if (association.type === 'HasMany') {
