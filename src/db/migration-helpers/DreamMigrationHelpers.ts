@@ -86,7 +86,71 @@ export default class DreamMigrationHelpers {
    * @param __namedParameters.value - The name of the value to add to the enum
    */
   public static async addEnumValue(db: Kysely<any>, { enumName, value }: AddValueToEnumOpts) {
-    await sql`ALTER TYPE ${sql.ref(enumName)} ADD VALUE IF NOT EXISTS ${sql.lit(value)};`.execute(db)
+    await sql`
+      ALTER TYPE ${sql.ref(enumName)}
+      ADD VALUE IF NOT EXISTS ${escapeStringLiteral(value)};
+    `.execute(db)
+  }
+
+  /**
+   * Rename a value of an enum in place.
+   *
+   * Postgres renames the label itself, so every row that held the old value
+   * reads the new one afterwards, and the value keeps its position in the
+   * enum's sort order.
+   *
+   * ```ts
+   * export async function up(db: Kysely<any>): Promise<void> {
+   *   await DreamMigrationHelpers.renameEnumValue(db, {
+   *     enumName: 'pet_species',
+   *     from: 'doggo',
+   *     to: 'dog',
+   *   })
+   * }
+   *
+   * export async function down(db: Kysely<any>): Promise<void> {
+   *   await DreamMigrationHelpers.renameEnumValue(db, {
+   *     enumName: 'pet_species',
+   *     from: 'dog',
+   *     to: 'doggo',
+   *   })
+   * }
+   * ```
+   *
+   * This is not safe to re-run: Postgres has no "IF EXISTS" for renaming an
+   * enum value, so a second run fails with Postgres's error naming the missing
+   * label, as does renaming to a value the enum already has.
+   *
+   * Once the migration commits, any statement that writes the old value to a
+   * column of this enum type, or filters such a column on it, fails with
+   * Postgres's invalid input value error. Stop using the old value in
+   * application code before deploying the migration, or deploy that change
+   * together with it.
+   *
+   * To merge one value into another instead, use {@link dropEnumValue} with
+   * `replacements` naming the surviving value, first adding that value with
+   * {@link addEnumValue} in an earlier migration if it does not exist yet.
+   *
+   * A value added with {@link addEnumValue} earlier in the same transaction can
+   * be renamed, but if the enum existed before that transaction began, Postgres
+   * refuses to use its new name until the transaction commits. On Postgres 16
+   * and earlier, the same holds when the enum was created in that transaction.
+   * Pending migrations share one transaction up to the next migration file that
+   * calls {@link newTransaction} or {@link dropEnumValue}, so to use the renamed
+   * value, call {@link newTransaction} in a later migration file than the one
+   * that added it.
+   *
+   * @param db - The Kysely database object passed into the migration up/down function
+   * @param __namedParameters - The options for renaming the enum value
+   * @param __namedParameters.enumName - The name of the enum to modify
+   * @param __namedParameters.from - The current name of the value to rename
+   * @param __namedParameters.to - The new name for the value
+   */
+  public static async renameEnumValue(db: Kysely<any>, { enumName, from, to }: RenameEnumValueOpts) {
+    await sql`
+      ALTER TYPE ${sql.ref(enumName)}
+      RENAME VALUE ${escapeStringLiteral(from)} TO ${escapeStringLiteral(to)};
+    `.execute(db)
   }
 
   /**
@@ -247,10 +311,11 @@ export default class DreamMigrationHelpers {
     // drop type and re-create it without the enum value
     // we are trying to drop
     await db.schema.dropType(enumName).execute()
-    await db.schema
-      .createType(enumName)
-      .asEnum(allEnumValues.filter(val => val !== value))
-      .execute()
+    await sql`
+      CREATE TYPE ${sql.ref(enumName)} AS ENUM (${sql.join(
+        allEnumValues.filter(val => val !== value).map(label => escapeStringLiteral(label))
+      )});
+    `.execute(db)
 
     for (const [position, tableAndColumnToChange] of replacements.entries()) {
       const isArray = (tableAndColumnToChange as DropValueFromEnumTablesAndColumnsForArray).array || false
@@ -654,6 +719,17 @@ async function updateTableColumnToNewEnumType(
   `.execute(db)
 }
 
+/**
+ * Renders a string as a Postgres escape string constant (`E'...'`), doubling
+ * backslashes and apostrophes. Postgres reads an escape string the same way
+ * whatever the connection's `standard_conforming_strings` setting, so the
+ * value reaches the server exactly as given. For statements such as
+ * `ALTER TYPE`, which take no bound parameters.
+ */
+function escapeStringLiteral(value: string): RawBuilder<unknown> {
+  return sql.raw(`E'${value.replace(/\\/g, '\\\\').replace(/'/g, "''")}'`)
+}
+
 function computedTemporaryType(array: boolean): ColumnDataType | RawBuilder<unknown> {
   if (array) return sql`text[]`
   return 'text'
@@ -709,6 +785,12 @@ type DropValueFromEnumTablesAndColumnsForNonArray = {
 interface AddValueToEnumOpts {
   enumName: string
   value: string
+}
+
+interface RenameEnumValueOpts {
+  enumName: string
+  from: string
+  to: string
 }
 
 interface EncryptColumnOpts {
