@@ -60,6 +60,28 @@ describe('DreamMigrationHelpers.dropEnumValue', () => {
     expect(allEnumValues).toEqual(['a', 'b'])
   })
 
+  context('on a connection with standard_conforming_strings off', () => {
+    beforeEach(async () => {
+      await DreamMigrationHelpers.addEnumValue(_db, { enumName: 'temp_enum', value: 'ready\\tnow' })
+    })
+
+    it('keeps a surviving value whose label contains a backslash as it was', async () => {
+      await _db.transaction().execute(async trx => {
+        await sql`SET LOCAL standard_conforming_strings = off`.execute(trx)
+
+        await DreamMigrationHelpers.dropEnumValue(trx, {
+          enumName: 'temp_enum',
+          value: 'c',
+          replacements: [],
+        })
+      })
+
+      const response = await sql`SELECT unnest(enum_range(NULL::temp_enum))`.execute(_db)
+      const allEnumValues = response.rows.map(row => (row as any).unnest)
+      expect(allEnumValues).toEqual(['a', 'b', 'ready\\tnow'])
+    })
+  })
+
   context('for a non-array enum field', () => {
     beforeEach(async () => {
       await _db.schema

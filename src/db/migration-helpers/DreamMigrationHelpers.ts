@@ -86,7 +86,10 @@ export default class DreamMigrationHelpers {
    * @param __namedParameters.value - The name of the value to add to the enum
    */
   public static async addEnumValue(db: Kysely<any>, { enumName, value }: AddValueToEnumOpts) {
-    await sql`ALTER TYPE ${sql.ref(enumName)} ADD VALUE IF NOT EXISTS ${sql.lit(value)};`.execute(db)
+    await sql`
+      ALTER TYPE ${sql.ref(enumName)}
+      ADD VALUE IF NOT EXISTS ${escapeStringLiteral(value)};
+    `.execute(db)
   }
 
   /**
@@ -308,10 +311,11 @@ export default class DreamMigrationHelpers {
     // drop type and re-create it without the enum value
     // we are trying to drop
     await db.schema.dropType(enumName).execute()
-    await db.schema
-      .createType(enumName)
-      .asEnum(allEnumValues.filter(val => val !== value))
-      .execute()
+    await sql`
+      CREATE TYPE ${sql.ref(enumName)} AS ENUM (${sql.join(
+        allEnumValues.filter(val => val !== value).map(label => escapeStringLiteral(label))
+      )});
+    `.execute(db)
 
     for (const [position, tableAndColumnToChange] of replacements.entries()) {
       const isArray = (tableAndColumnToChange as DropValueFromEnumTablesAndColumnsForArray).array || false

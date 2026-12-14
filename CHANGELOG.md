@@ -4,6 +4,7 @@
   - It is not safe to re-run: renaming a value the enum does not have, or to a value it already has, fails with Postgres's error. A `down()` that renames the value back undoes it.
   - Once the migration commits, a statement that writes the old value to a column of that enum type, or filters such a column on it, fails with Postgres's invalid input value error, so application code must stop using the old value before the migration is deployed, or be deployed with it.
   - A value added with `addEnumValue` earlier in the same transaction can be renamed, but if the enum existed before that transaction began, Postgres refuses to use its new name until the transaction commits (on Postgres 16 and earlier, also when the enum was created in that transaction); call `DreamMigrationHelpers.newTransaction()` in a later migration file than the one that added it before using it.
+- **`DreamMigrationHelpers.addEnumValue` and `dropEnumValue` now write an enum value containing a backslash exactly as given on a connection with `standard_conforming_strings` off.** `addEnumValue` read the backslash as the start of an escape sequence and added a different value, and `dropEnumValue`, which re-creates the enum without the dropped value, did the same to every remaining value containing a backslash, changing values the migration never named. Both now write values as Postgres escape strings, as `renameEnumValue` does. Values without a backslash, and connections with the setting on (the Postgres default), are unaffected.
 
 ## 2.50.3
 
