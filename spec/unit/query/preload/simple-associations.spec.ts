@@ -486,6 +486,42 @@ describe('Query#preload with simple associations', () => {
         expect(reloadedUser!.reverseOrderedCompositions[0]).toMatchDreamModel(lastComposition)
         expect(reloadedUser!.reverseOrderedCompositions[1]).toMatchDreamModel(firstComposition)
       })
+
+      it('gives each of several parents only its own children, in that order, when their children were created alternately', async () => {
+        const fred = await User.create({ email: 'fred@frewd', password: 'howyadoin' })
+        const fishman = await User.create({ email: 'fred@fishman', password: 'howyadoin' })
+        const fredFirstComposition = await Composition.create({ user: fred })
+        const fishmanFirstComposition = await Composition.create({ user: fishman })
+        const fredSecondComposition = await Composition.create({ user: fred })
+        const fishmanSecondComposition = await Composition.create({ user: fishman })
+
+        const reloadedUsers = await User.preload('reverseOrderedCompositions').order('id').all()
+
+        expect(reloadedUsers[0]!.reverseOrderedCompositions.map(composition => composition.id)).toEqual([
+          fredSecondComposition.id,
+          fredFirstComposition.id,
+        ])
+        expect(reloadedUsers[1]!.reverseOrderedCompositions.map(composition => composition.id)).toEqual([
+          fishmanSecondComposition.id,
+          fishmanFirstComposition.id,
+        ])
+      })
+    })
+
+    context('when several copies of one parent are preloaded through a nested preload', () => {
+      it('gives every copy the full list of children', async () => {
+        const user = await User.create({ email: 'fred@frewd', password: 'howyadoin' })
+        const composition1 = await Composition.create({ user })
+        const composition2 = await Composition.create({ user })
+
+        const reloadedCompositions = await Composition.preload('user', 'compositions').order('id').all()
+        const firstCopy = reloadedCompositions[0]!.user
+        const secondCopy = reloadedCompositions[1]!.user
+
+        expect(firstCopy).not.toBe(secondCopy)
+        expect(firstCopy.compositions).toMatchDreamModels([composition1, composition2])
+        expect(secondCopy.compositions).toMatchDreamModels([composition1, composition2])
+      })
     })
   })
 
