@@ -3693,7 +3693,9 @@ export default class KyselyQueryDriver<DreamInstance extends Dream> extends Quer
 
       // Several Dreams can share one foreign key value, so each value maps to every
       // Dream that has it. Those Dreams may point to different target types, so each
-      // one's foreign key type is still compared with the loaded row's type.
+      // one's foreign key type is still compared with the loaded row's type. The map
+      // treats NaN as equal to NaN, so each one's foreign key is also compared with
+      // `===`, which leaves a NaN foreign key unmatched.
       const dreamsByForeignKey = new Map<unknown, Dream[]>()
       dreams.forEach((dream: any) => {
         const foreignKeyValue = dream[foreignKey]
@@ -3703,9 +3705,14 @@ export default class KyselyQueryDriver<DreamInstance extends Dream> extends Quer
       })
 
       for (const loadedAssociation of loadedAssociations) {
+        const loadedPrimaryKeyValue = association.primaryKeyValue(loadedAssociation)
         dreamsByForeignKey
-          .get(association.primaryKeyValue(loadedAssociation))
-          ?.filter((dream: any) => dream[foreignKeyTypeField] === loadedAssociation.referenceTypeString)
+          .get(loadedPrimaryKeyValue)
+          ?.filter(
+            (dream: any) =>
+              dream[foreignKey] === loadedPrimaryKeyValue &&
+              dream[foreignKeyTypeField] === loadedAssociation.referenceTypeString
+          )
           .forEach((dream: any) => {
             dream[association.as] = loadedAssociation
           })
