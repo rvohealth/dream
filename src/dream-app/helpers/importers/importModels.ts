@@ -103,3 +103,11 @@ export function getModelsOrFail() {
 export function getModelsOrBlank() {
   return _models || {}
 }
+
+/**
+ * Whether a model import has completed successfully. A failed import leaves
+ * it false, and the next import registers every model's decorators again.
+ */
+export function modelImportSucceeded() {
+  return !!_models
+}

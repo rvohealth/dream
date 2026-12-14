@@ -12,6 +12,7 @@ import { blankHooksFactory } from './decorators/field/lifecycle/shared.js'
 import resortAllRecords from './decorators/field/sortable/helpers/resortAllRecords.js'
 import { SortableFieldConfig } from './decorators/field/sortable/Sortable.js'
 import { ScopeStatement } from './decorators/static-method/Scope.js'
+import { modelImportSucceeded } from './dream-app/helpers/importers/importModels.js'
 import DreamApp from './dream-app/index.js'
 import { RECURSIVE_SERIALIZATION_MAX_REPEATS } from './dream/constants.js'
 import DreamClassTransactionBuilder from './dream/DreamClassTransactionBuilder.js'
@@ -158,8 +159,10 @@ import {
  * Each model's association map, keyed by the `associationMetadataByType`
  * object it is built from. An STI child shares its base's object, so it shares
  * the base's map; a model that declares its own associations owns its own
- * object, so it gets its own map. A map is stored only once models have
- * finished loading, because associations are registered while they load.
+ * object, so it gets its own map. Maps are read from and stored here only
+ * after a model import has completed successfully and while no decorator
+ * registration pass is running, because associations are registered during
+ * those passes; otherwise each lookup builds a fresh map and stores nothing.
  * Stored maps are shared by every caller and must be treated as read-only.
  */
 const associationMetadataMapCache = new WeakMap<AssociationStatementsMap, AssociationMetadataMap>()
@@ -1050,8 +1053,11 @@ export default class Dream {
    * association on this dream class. When the same name is declared more than
    * once, a HasMany wins over a HasOne, which wins over a BelongsTo.
    *
-   * Once models have finished loading, the map is built once per model and the
-   * same map is returned on every later call, so callers must not modify it.
+   * After a model import has completed successfully, and outside a decorator
+   * registration pass, the map is built once per model and the same map is
+   * returned on every later call, so callers must not modify it. Before then,
+   * and during a registration pass, each call builds a new map and stores
+   * nothing.
    * With `includeStiSiblings`, a new map is built on every call, holding the
    * STI siblings' associations overlaid by this class's own.
    *
@@ -1069,10 +1075,12 @@ export default class Dream {
       return { ...siblingsMap, ...this.associationMetadataMap() }
     }
 
-    const modelsLoaded = !Dream.globallyInitializingDecorators
+    const associationsRegistered = modelImportSucceeded() && !Dream.globallyInitializingDecorators
     const associationMetadataByType = this.associationMetadataByType
-    const cachedMap = associationMetadataMapCache.get(associationMetadataByType)
-    if (modelsLoaded && cachedMap) return cachedMap
+    const cachedMap = associationsRegistered
+      ? associationMetadataMapCache.get(associationMetadataByType)
+      : undefined
+    if (cachedMap) return cachedMap
 
     const map: AssociationMetadataMap = {}
     for (const association of [
@@ -1083,7 +1091,7 @@ export default class Dream {
       map[association.as] = association
     }
 
-    if (modelsLoaded) associationMetadataMapCache.set(associationMetadataByType, map)
+    if (associationsRegistered) associationMetadataMapCache.set(associationMetadataByType, map)
     return map
   }
 
