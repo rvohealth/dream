@@ -323,6 +323,30 @@ describe('Query#preload with polymorphic associations', () => {
       expect(reloaded!.rateable).toMatchDreamModel(post)
     })
 
+    it('gives each Dream only its own target when targets of different types interleave and several Dreams share a foreign key', async () => {
+      const user = await User.create({ email: 'fred@frewd', password: 'howyadoin' })
+      // the compositions and posts id sequences are restarted in this file's
+      // beforeEach, so `post` and `composition` share the same id
+      const post = await Post.create({ user })
+      const composition = await Composition.create({ user })
+      expect(post.id).toEqual(composition.id)
+
+      const firstPostRating = await Rating.create({ user, rateable: post })
+      const compositionRating = await Rating.create({ user, rateable: composition })
+      const secondPostRating = await Rating.create({ user, rateable: post })
+
+      const reloaded = await Rating.where({
+        id: [firstPostRating.id, compositionRating.id, secondPostRating.id],
+      })
+        .preload('rateable')
+        .order('id')
+        .all()
+
+      expect(reloaded[0]!.rateable).toMatchDreamModel(post)
+      expect(reloaded[1]!.rateable).toMatchDreamModel(composition)
+      expect(reloaded[2]!.rateable).toMatchDreamModel(post)
+    })
+
     context('removeAllDefaultScopes', () => {
       it('loads otherwise-hidden through associations', async () => {
         const user = await User.create({

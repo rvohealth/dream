@@ -1500,19 +1500,35 @@ export default class KyselyQueryDriver<DreamInstance extends Dream> extends Quer
     // if rating.rateable_id === loadedAssociation.primaryKeyvalue
     //  rating.rateable = loadedAssociation
 
-    preloadedDreamsAndWhatTheyPointTo.forEach(preloadedDreamAndWhatItPointsTo => {
-      dreams
-        .filter(dream => dream.primaryKeyValue() === preloadedDreamAndWhatItPointsTo.pointsToPrimaryKey)
-        .forEach((dream: any) => {
-          if (association.type === 'HasMany') {
-            dream[associationBackingProperty].push(preloadedDreamAndWhatItPointsTo.dream)
-          } else {
-            // in a HasOne context, order clauses will be applied in advance,
-            // prior to hydration. Considering, we only want to set the first
-            // result and ignore other results, so we will use ||= to set.
-            dream[associationBackingProperty] ||= preloadedDreamAndWhatItPointsTo.dream
-          }
+    // A nested preload can hand this level several copies of one Dream, so each
+    // primary key maps to every Dream that has it, and each copy receives the rows.
+    const dreamsByPrimaryKey = new Map<unknown, Dream[]>()
+    dreams.forEach(dream => {
+      const primaryKeyValue = dream.primaryKeyValue()
+      const dreamsWithPrimaryKey = dreamsByPrimaryKey.get(primaryKeyValue)
+      if (dreamsWithPrimaryKey === undefined) dreamsByPrimaryKey.set(primaryKeyValue, [dream])
+      else dreamsWithPrimaryKey.push(dream)
+    })
+
+    preloadedDreamsAndWhatTheyPointTo.forEach(({ dream: preloadedDream, pointsToPrimaryKey }) => {
+      const dreamsWithPrimaryKey = dreamsByPrimaryKey.get(pointsToPrimaryKey)
+      if (dreamsWithPrimaryKey === undefined) return
+
+      if (association.type === 'HasMany') {
+        dreamsWithPrimaryKey.forEach((dream: any) => {
+          dream[associationBackingProperty].push(preloadedDream)
         })
+      } else {
+        // in a HasOne context, order clauses will be applied in advance,
+        // prior to hydration. Considering, we only want to set the first
+        // result and ignore other results, so we will use ||= to set.
+        dreamsWithPrimaryKey.forEach((dream: any) => {
+          dream[associationBackingProperty] ||= preloadedDream
+        })
+        // Every copy in this bucket now holds the first row for its key, so later
+        // rows for that key would change nothing; dropping the bucket skips them.
+        dreamsByPrimaryKey.delete(pointsToPrimaryKey)
+      }
     })
 
     if (association.type === 'HasMany') {
@@ -3680,12 +3696,30 @@ export default class KyselyQueryDriver<DreamInstance extends Dream> extends Quer
       //////////////////////////////////////////////////////////////////////////////////////////////
       // Associate each loaded association with each dream based on primary key and foreign key type
       //////////////////////////////////////////////////////////////////////////////////////////////
+      const foreignKey = association.foreignKey()
+      const foreignKeyTypeField = association.foreignKeyTypeField()
+
+      // Several Dreams can share one foreign key value, so each value maps to every
+      // Dream that has it. Those Dreams may point to different target types, so each
+      // one's foreign key type is still compared with the loaded row's type. The map
+      // treats NaN as equal to NaN, so each one's foreign key is also compared with
+      // `===`, which leaves a NaN foreign key unmatched.
+      const dreamsByForeignKey = new Map<unknown, Dream[]>()
+      dreams.forEach((dream: any) => {
+        const foreignKeyValue = dream[foreignKey]
+        const dreamsWithForeignKey = dreamsByForeignKey.get(foreignKeyValue)
+        if (dreamsWithForeignKey === undefined) dreamsByForeignKey.set(foreignKeyValue, [dream])
+        else dreamsWithForeignKey.push(dream)
+      })
+
       for (const loadedAssociation of loadedAssociations) {
-        dreams
-          .filter(
+        const loadedPrimaryKeyValue = association.primaryKeyValue(loadedAssociation)
+        dreamsByForeignKey
+          .get(loadedPrimaryKeyValue)
+          ?.filter(
             (dream: any) =>
-              dream[association.foreignKeyTypeField()] === loadedAssociation.referenceTypeString &&
-              dream[association.foreignKey()] === association.primaryKeyValue(loadedAssociation)
+              dream[foreignKey] === loadedPrimaryKeyValue &&
+              dream[foreignKeyTypeField] === loadedAssociation.referenceTypeString
           )
           .forEach((dream: any) => {
             dream[association.as] = loadedAssociation
