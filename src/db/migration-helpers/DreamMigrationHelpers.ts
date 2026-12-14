@@ -128,12 +128,14 @@ export default class DreamMigrationHelpers {
    * `replacements` naming the surviving value, first adding that value with
    * {@link addEnumValue} in an earlier migration if it does not exist yet.
    *
-   * A value added with {@link addEnumValue} to an existing enum earlier in the
-   * same transaction can be renamed, but Postgres refuses to use its new name
-   * until that transaction commits. Pending migrations share one transaction
-   * up to the next migration file that calls {@link newTransaction} or
-   * {@link dropEnumValue}, so to use the renamed value, call
-   * {@link newTransaction} in a later migration file than the one that added it.
+   * A value added with {@link addEnumValue} earlier in the same transaction can
+   * be renamed, but if the enum existed before that transaction began, Postgres
+   * refuses to use its new name until the transaction commits. On Postgres 16
+   * and earlier, the same holds when the enum was created in that transaction.
+   * Pending migrations share one transaction up to the next migration file that
+   * calls {@link newTransaction} or {@link dropEnumValue}, so to use the renamed
+   * value, call {@link newTransaction} in a later migration file than the one
+   * that added it.
    *
    * @param db - The Kysely database object passed into the migration up/down function
    * @param __namedParameters - The options for renaming the enum value
