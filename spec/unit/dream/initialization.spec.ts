@@ -1,13 +1,18 @@
+import Decorators from '../../../src/decorators/Decorators.js'
 import DreamApp from '../../../src/dream-app/index.js'
 import Encrypt from '../../../src/encrypt/index.js'
+import CanOnlyPassBelongsToModelParam from '../../../src/errors/associations/CanOnlyPassBelongsToModelParam.js'
 import CannotPassNullOrUndefinedToRequiredBelongsTo from '../../../src/errors/associations/CannotPassNullOrUndefinedToRequiredBelongsTo.js'
 import DoNotSetEncryptedFieldsDirectly from '../../../src/errors/DoNotSetEncryptedFieldsDirectly.js'
 import DecryptionError from '../../../src/errors/encrypt/DecryptionError.js'
 import { DateTime } from '../../../src/utils/datetime/DateTime.js'
 import BalloonLine from '../../../test-app/app/models/BalloonLine.js'
+import Collar from '../../../test-app/app/models/Collar.js'
 import Composition from '../../../test-app/app/models/Composition.js'
 import Pet from '../../../test-app/app/models/Pet.js'
+import Post from '../../../test-app/app/models/Post.js'
 import User from '../../../test-app/app/models/User.js'
+import processDynamicallyDefinedModels from '../../helpers/processDynamicallyDefinedModels.js'
 
 describe('Dream initialization', () => {
   it('sets attributes', () => {
@@ -55,6 +60,50 @@ describe('Dream initialization', () => {
         })
       })
     })
+  })
+
+  context('a HasMany association is passed', () => {
+    context('the HasMany is declared on a subclass defined after its parent model has loaded rows', () => {
+      it('refuses the HasMany on the subclass, while the parent model still treats the name as a plain property', async () => {
+        await User.create({ email: 'fred@', password: 'howyadoin' })
+        expect(await User.all()).toHaveLength(1)
+
+        const deco = new Decorators<typeof UserWithExtraPosts>()
+        class UserWithExtraPosts extends User {
+          @deco.HasMany('Post')
+          public extraPosts: Post[]
+        }
+        processDynamicallyDefinedModels(UserWithExtraPosts)
+
+        expect(() => UserWithExtraPosts.new({ extraPosts: [] } as any)).toThrow(
+          CanOnlyPassBelongsToModelParam
+        )
+        expect(() => User.new({ extraPosts: [] } as any)).not.toThrow()
+      })
+    })
+
+    context(
+      'the model sets attributes in a field initializer declared between two HasMany associations',
+      () => {
+        it('refuses the HasMany declared after that field initializer', () => {
+          const deco = new Decorators<typeof PetWithAttributesSetDuringConstruction>()
+          class PetWithAttributesSetDuringConstruction extends Pet {
+            @deco.HasMany('Collar')
+            public firstExtraCollars: Collar[]
+
+            public nameSetDuringConstruction = (this as Pet).setAttributes({ name: 'Snoopy' })
+
+            @deco.HasMany('Collar')
+            public secondExtraCollars: Collar[]
+          }
+          processDynamicallyDefinedModels(PetWithAttributesSetDuringConstruction)
+
+          expect(() => PetWithAttributesSetDuringConstruction.new({ secondExtraCollars: [] } as any)).toThrow(
+            CanOnlyPassBelongsToModelParam
+          )
+        })
+      }
+    )
   })
 
   context('with bypassUserDefinedSetters', () => {

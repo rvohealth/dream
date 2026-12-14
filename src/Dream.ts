@@ -154,6 +154,16 @@ import {
   VariadicLoadArgs,
 } from './types/variadic.js'
 
+/**
+ * Each model's association map, keyed by the `associationMetadataByType`
+ * object it is built from. An STI child shares its base's object, so it shares
+ * the base's map; a model that declares its own associations owns its own
+ * object, so it gets its own map. A map is stored only once models have
+ * finished loading, because associations are registered while they load.
+ * Stored maps are shared by every caller and must be treated as read-only.
+ */
+const associationMetadataMapCache = new WeakMap<AssociationStatementsMap, AssociationMetadataMap>()
+
 export default class Dream {
   public DB: any
 
@@ -1036,28 +1046,44 @@ export default class Dream {
   /**
    * @internal
    *
-   * Returns an array containing all of the associations for this dream class
+   * Returns a map of association name to association metadata for every
+   * association on this dream class. When the same name is declared more than
+   * once, a HasMany wins over a HasOne, which wins over a BelongsTo.
    *
-   * @returns An array containing all of the associations for this dream class
+   * Once models have finished loading, the map is built once per model and the
+   * same map is returned on every later call, so callers must not modify it.
+   * With `includeStiSiblings`, a new map is built on every call, holding the
+   * STI siblings' associations overlaid by this class's own.
+   *
+   * @returns A map of association name to association metadata for this dream class
    */
   private static associationMetadataMap<T extends typeof Dream>(
     this: T,
     opts: { includeStiSiblings: boolean } = { includeStiSiblings: false }
   ): AssociationMetadataMap {
-    const allAssociations = [
-      ...this.associationMetadataByType.belongsTo,
-      ...this.associationMetadataByType.hasOne,
-      ...this.associationMetadataByType.hasMany,
-    ]
+    if (opts.includeStiSiblings) {
+      const siblingsMap: AssociationMetadataMap = this.stiSiblings().reduce(
+        (map, sibling) => ({ ...map, ...sibling['associationMetadataMap']() }),
+        {}
+      )
+      return { ...siblingsMap, ...this.associationMetadataMap() }
+    }
 
-    const map: AssociationMetadataMap = opts.includeStiSiblings
-      ? this.stiSiblings().reduce((map, sibling) => ({ ...map, ...sibling['associationMetadataMap']() }), {})
-      : {}
+    const modelsLoaded = !Dream.globallyInitializingDecorators
+    const associationMetadataByType = this.associationMetadataByType
+    const cachedMap = associationMetadataMapCache.get(associationMetadataByType)
+    if (modelsLoaded && cachedMap) return cachedMap
 
-    for (const association of allAssociations) {
+    const map: AssociationMetadataMap = {}
+    for (const association of [
+      ...associationMetadataByType.belongsTo,
+      ...associationMetadataByType.hasOne,
+      ...associationMetadataByType.hasMany,
+    ]) {
       map[association.as] = association
     }
 
+    if (modelsLoaded) associationMetadataMapCache.set(associationMetadataByType, map)
     return map
   }
 
