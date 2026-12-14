@@ -1,3 +1,10 @@
+## 2.51.0
+
+- **`DreamMigrationHelpers.renameEnumValue(db, { enumName, from, to })` renames one value of a Postgres enum in place from a migration.** Rows that held the old value read the new one afterwards, and the value keeps its position in the enum's sort order. The enum name resolves as it does for `addEnumValue` (`MyEnum` is `my_enum`), and both values are written as escaped literals, so values containing an apostrophe work.
+  - It is not safe to re-run: renaming a value the enum does not have, or to a value it already has, fails with Postgres's error. A `down()` that renames the value back undoes it.
+  - Once the migration commits, a statement that writes the old value to a column of that enum type, or filters such a column on it, fails with Postgres's invalid input value error, so application code must stop using the old value before the migration is deployed, or be deployed with it.
+  - A value added with `addEnumValue` to an existing enum earlier in the same transaction can be renamed, but Postgres refuses to use its new name until the transaction commits; call `DreamMigrationHelpers.newTransaction()` in a later migration file than the one that added it before using it.
+
 ## 2.50.3
 
 - **In a serializer that extends its STI base model's serializer, `rendersOne`, `rendersMany` and `delegatedAttribute` now accept the child model's own properties without a type argument.** With `RoomSerializer` declared as `<T extends Room>(StiChildClass: typeof Room, room: T) => DreamSerializer(StiChildClass ?? Room, room)`, a `Bedroom` serializer can call `RoomSerializer(Bedroom, bedroom).rendersMany('bedTypes', { serializer: BedTypeSerializer })`. That was a compile error unless the model was named, as in `.rendersMany<Bedroom>('bedTypes', ...)`, though `.attribute('bedTypes', ...)` already accepted the property. A name that neither model has is still a compile error, as are the options and the method that do not fit the property. This changes types only.

@@ -90,6 +90,62 @@ export default class DreamMigrationHelpers {
   }
 
   /**
+   * Rename a value of an enum in place.
+   *
+   * Postgres renames the label itself, so every row that held the old value
+   * reads the new one afterwards, and the value keeps its position in the
+   * enum's sort order.
+   *
+   * ```ts
+   * export async function up(db: Kysely<any>): Promise<void> {
+   *   await DreamMigrationHelpers.renameEnumValue(db, {
+   *     enumName: 'pet_species',
+   *     from: 'doggo',
+   *     to: 'dog',
+   *   })
+   * }
+   *
+   * export async function down(db: Kysely<any>): Promise<void> {
+   *   await DreamMigrationHelpers.renameEnumValue(db, {
+   *     enumName: 'pet_species',
+   *     from: 'dog',
+   *     to: 'doggo',
+   *   })
+   * }
+   * ```
+   *
+   * This is not safe to re-run: Postgres has no "IF EXISTS" for renaming an
+   * enum value, so a second run fails with Postgres's error naming the missing
+   * label, as does renaming to a value the enum already has.
+   *
+   * Once the migration commits, any statement that writes the old value to a
+   * column of this enum type, or filters such a column on it, fails with
+   * Postgres's invalid input value error. Stop using the old value in
+   * application code before deploying the migration, or deploy that change
+   * together with it.
+   *
+   * To merge one value into another instead, use {@link dropEnumValue} with
+   * `replacements` naming the surviving value, first adding that value with
+   * {@link addEnumValue} in an earlier migration if it does not exist yet.
+   *
+   * A value added with {@link addEnumValue} to an existing enum earlier in the
+   * same transaction can be renamed, but Postgres refuses to use its new name
+   * until that transaction commits. Pending migrations share one transaction
+   * up to the next migration file that calls {@link newTransaction} or
+   * {@link dropEnumValue}, so to use the renamed value, call
+   * {@link newTransaction} in a later migration file than the one that added it.
+   *
+   * @param db - The Kysely database object passed into the migration up/down function
+   * @param __namedParameters - The options for renaming the enum value
+   * @param __namedParameters.enumName - The name of the enum to modify
+   * @param __namedParameters.from - The current name of the value to rename
+   * @param __namedParameters.to - The new name for the value
+   */
+  public static async renameEnumValue(db: Kysely<any>, { enumName, from, to }: RenameEnumValueOpts) {
+    await sql`ALTER TYPE ${sql.ref(enumName)} RENAME VALUE ${sql.lit(from)} TO ${sql.lit(to)};`.execute(db)
+  }
+
+  /**
    * Create a database extension.
    *
    * ```
@@ -709,6 +765,12 @@ type DropValueFromEnumTablesAndColumnsForNonArray = {
 interface AddValueToEnumOpts {
   enumName: string
   value: string
+}
+
+interface RenameEnumValueOpts {
+  enumName: string
+  from: string
+  to: string
 }
 
 interface EncryptColumnOpts {
