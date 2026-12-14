@@ -40,6 +40,56 @@ describe('DreamMigrationHelpers.renameEnumValue', () => {
     expect(allEnumValues).toEqual(['a', 'b', "o'neil"])
   })
 
+  it('renames a value containing a backslash to another value containing a backslash', async () => {
+    await DreamMigrationHelpers.addEnumValue(_db, { enumName: 'temp_enum', value: 'ready\\tnow' })
+
+    await DreamMigrationHelpers.renameEnumValue(_db, {
+      enumName: 'temp_enum',
+      from: 'ready\\tnow',
+      to: 'done\\tnow',
+    })
+
+    const response = await sql`SELECT unnest(enum_range(NULL::temp_enum))`.execute(_db)
+    const allEnumValues = response.rows.map(row => (row as any).unnest)
+    expect(allEnumValues).toEqual(['a', 'b', 'done\\tnow'])
+  })
+
+  context('on a connection with standard_conforming_strings off', () => {
+    it('writes a backslash in the new value as given', async () => {
+      await _db.transaction().execute(async trx => {
+        await sql`SET LOCAL standard_conforming_strings = off`.execute(trx)
+
+        await DreamMigrationHelpers.renameEnumValue(trx, {
+          enumName: 'temp_enum',
+          from: 'a',
+          to: 'ready\\tnow',
+        })
+      })
+
+      const response = await sql`SELECT unnest(enum_range(NULL::temp_enum))`.execute(_db)
+      const allEnumValues = response.rows.map(row => (row as any).unnest)
+      expect(allEnumValues).toEqual(['ready\\tnow', 'b'])
+    })
+
+    it('renames the value whose label contains a backslash as given', async () => {
+      await DreamMigrationHelpers.addEnumValue(_db, { enumName: 'temp_enum', value: 'ready\\tnow' })
+
+      await _db.transaction().execute(async trx => {
+        await sql`SET LOCAL standard_conforming_strings = off`.execute(trx)
+
+        await DreamMigrationHelpers.renameEnumValue(trx, {
+          enumName: 'temp_enum',
+          from: 'ready\\tnow',
+          to: 'done',
+        })
+      })
+
+      const response = await sql`SELECT unnest(enum_range(NULL::temp_enum))`.execute(_db)
+      const allEnumValues = response.rows.map(row => (row as any).unnest)
+      expect(allEnumValues).toEqual(['a', 'b', 'done'])
+    })
+  })
+
   it('rejects with the Postgres error when the value to rename does not exist', async () => {
     await expect(
       DreamMigrationHelpers.renameEnumValue(_db, {

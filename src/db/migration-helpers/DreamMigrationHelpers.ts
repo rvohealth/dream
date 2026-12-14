@@ -144,7 +144,10 @@ export default class DreamMigrationHelpers {
    * @param __namedParameters.to - The new name for the value
    */
   public static async renameEnumValue(db: Kysely<any>, { enumName, from, to }: RenameEnumValueOpts) {
-    await sql`ALTER TYPE ${sql.ref(enumName)} RENAME VALUE ${sql.lit(from)} TO ${sql.lit(to)};`.execute(db)
+    await sql`
+      ALTER TYPE ${sql.ref(enumName)}
+      RENAME VALUE ${escapeStringLiteral(from)} TO ${escapeStringLiteral(to)};
+    `.execute(db)
   }
 
   /**
@@ -710,6 +713,17 @@ async function updateTableColumnToNewEnumType(
     TYPE ${sql.ref(enumName)}
     USING ${sql.ref(column)}::${sql.ref(enumName)};
   `.execute(db)
+}
+
+/**
+ * Renders a string as a Postgres escape string constant (`E'...'`), doubling
+ * backslashes and apostrophes. Postgres reads an escape string the same way
+ * whatever the connection's `standard_conforming_strings` setting, so the
+ * value reaches the server exactly as given. For statements such as
+ * `ALTER TYPE`, which take no bound parameters.
+ */
+function escapeStringLiteral(value: string): RawBuilder<unknown> {
+  return sql.raw(`E'${value.replace(/\\/g, '\\\\').replace(/'/g, "''")}'`)
 }
 
 function computedTemporaryType(array: boolean): ColumnDataType | RawBuilder<unknown> {
