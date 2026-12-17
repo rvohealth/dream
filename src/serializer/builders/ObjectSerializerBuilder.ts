@@ -199,6 +199,12 @@ export default class ObjectSerializerBuilder<
    *
    * The callback's return value renders as is, so any fallback belongs in the callback.
    *
+   * A serializer builder the callback returns, or nests at any depth in a returned plain object
+   * or array, is rendered with the render's passthrough data and casing. A Dream model or view
+   * model returned, or nested in a returned plain object or array, is refused: rendering throws,
+   * since JSON-encoding a model sends every column it holds. Render it through `rendersOne` or
+   * `rendersMany`, or return its serializer builder instead.
+   *
    * @param name - The attribute name for the computed value
    * @param fn - Callback function that returns the computed value
    * @param options - Configuration options:
