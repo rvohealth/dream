@@ -1,4 +1,5 @@
 import { DreamParamSafeAttributes, DreamParamUnsafeColumnNames } from '../../../src/types/dream.js'
+import { IsAny } from '../../../src/types/utils.js'
 import CalendarDate from '../../../src/utils/datetime/CalendarDate.js'
 import Balloon from '../../../test-app/app/models/Balloon.js'
 import Latex from '../../../test-app/app/models/Balloon/Latex.js'
@@ -14,7 +15,6 @@ import User from '../../../test-app/app/models/User.js'
 
 describe('Dream#paramSafeColumnsOrFallback', () => {
   context('type tests', () => {
-    type IsAny<T> = 0 extends 1 & T ? true : false
     type ExpectFalse<T extends false> = T
 
     // intentionally skipped, this should cause build:test-app

@@ -14,7 +14,7 @@ import {
 import { AssociationTableNames } from './db.js'
 import { FindEachOpts } from './query.js'
 import { DreamModelSerializerType, SimpleObjectSerializerType } from './serializer.js'
-import { FilterInterface, Inc, RejectInterface } from './utils.js'
+import { FilterInterface, Inc, IsAny, RejectInterface } from './utils.js'
 import { AliasedSchemaAssociation } from './variadic.js'
 
 export type DreamPrimaryKeyType<
@@ -506,8 +506,6 @@ export type DreamParamSafeAttributes<DreamInstance extends Dream> = {
       : UpdateableProperties<DreamInstance>[K]
     : UpdateableProperties<DreamInstance>[K]
 }
-
-type IsAny<T> = 0 extends 1 & T ? true : false
 
 export type DreamTableSchema<DreamInstance extends Dream> = Updateable<
   DreamInstance['DB'][DreamInstance['table']]

@@ -144,6 +144,26 @@ export type UnionToIntersection<U> = (U extends any ? (x: U) => void : never) ex
   ? I
   : never
 
+// IsAny
+//
+// `true` when T is `any`, `false` for every other type. Internal; not
+// exported from a package entry point.
+//
+// `&` binds tighter than `extends`, so the check reads
+// `0 extends (1 & T)`: does `0` fit "`1` and `T` at the same time"? That
+// works only because `any` absorbs everything it is intersected with:
+//
+// - T is `any`:     `1 & any` is `any`, and `0` fits `any`.    true
+// - T is `number`:  `1 & number` is `1`, and `0` doesn't fit.  false
+// - T is `unknown`: `1 & unknown` is `1`.                       false
+// - T is `string`:  `1 & string` is `never`, which nothing fits. false
+// - T is `0`:       `1 & 0` is `never`.                         false
+//
+// The two literals must differ, so that the only way to pass is for T to
+// erase the `1`, which only `any` does. `0` and `1` are simply the two
+// shortest literals that differ.
+export type IsAny<T> = 0 extends 1 & T ? true : false
+
 export type FilterInterface<Source, Condition> = Pick<
   Source,
   { [K in keyof Source]: Source[K] extends Condition ? K : never }[keyof Source]

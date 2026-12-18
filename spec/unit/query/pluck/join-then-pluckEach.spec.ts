@@ -1,4 +1,5 @@
 import ops from '../../../../src/ops/index.js'
+import { IsAny } from '../../../../src/types/utils.js'
 import { DateTime } from '../../../../src/utils/datetime/DateTime.js'
 import Composition from '../../../../test-app/app/models/Composition.js'
 import CompositionAsset from '../../../../test-app/app/models/CompositionAsset.js'
@@ -211,7 +212,6 @@ describe('Query#pluckEach on a join query', () => {
  * away from the field argument or collapses the callback parameter to `any` or `never`.
  */
 context.skip('type tests', () => {
-  type IsAny<T> = 0 extends 1 & T ? true : false
   type IsNever<T> = [T] extends [never] ? true : false
   type ExpectFalse<T extends false> = T
   type MapKey<T> = T extends ReadonlyMap<infer Key, unknown> ? Key : never

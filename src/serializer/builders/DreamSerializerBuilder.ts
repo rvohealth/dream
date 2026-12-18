@@ -21,6 +21,7 @@ import {
   SerializerAttributeOptionsForJSONDecoratedColumn,
   SerializerAttributeOptionsForVirtualColumn,
 } from '../../types/serializer.js'
+import { IsAny } from '../../types/utils.js'
 import SerializerRenderer, { SerializerRendererOpts } from '../SerializerRenderer.js'
 
 export type DreamPropertiesToExclude = keyof Dream | 'serializers'
@@ -30,7 +31,7 @@ export type DreamPropertiesToExclude = keyof Dream | 'serializers'
 // such a declaration too, for one that gets past these types). None for a value that is not a model,
 // or a model whose schema is untyped (`any`), since `keyof any` would exclude every name.
 type AssociationNamesOf<T> = T extends Dream
-  ? 0 extends 1 & DreamAssociationMetadata<T>
+  ? IsAny<DreamAssociationMetadata<T>> extends true
     ? never
     : keyof DreamAssociationMetadata<T>
   : never
@@ -38,13 +39,14 @@ type AssociationNamesOf<T> = T extends Dream
 // The names only the record has, where its model extends the serializer's class, as in an STI child's
 // serializer that extends its base model's: the class is typed as the base model, the record as the
 // child. A record typed `any` or `null` (`never` here) adds none, since `keyof` either is every name.
-type NamesOnlyRecordHas<ClassDataType, RecordDataType> = 0 extends 1 & RecordDataType
-  ? never
-  : [RecordDataType] extends [never]
+type NamesOnlyRecordHas<ClassDataType, RecordDataType> =
+  IsAny<RecordDataType> extends true
     ? never
-    : [RecordDataType] extends [ClassDataType]
-      ? Exclude<keyof RecordDataType, keyof ClassDataType | DreamPropertiesToExclude>
-      : never
+    : [RecordDataType] extends [never]
+      ? never
+      : [RecordDataType] extends [ClassDataType]
+        ? Exclude<keyof RecordDataType, keyof ClassDataType | DreamPropertiesToExclude>
+        : never
 
 // The arguments of the overload that accepts those names. With no name to infer, `AttributeName` is
 // `never` and the overload takes three arguments, which no call has. That leaves the call to the next
