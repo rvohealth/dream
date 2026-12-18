@@ -38,12 +38,15 @@ describe('a serializer that declares an association as an attribute', () => {
       await expect(bootWith({ PetCollarsSerializer })).rejects.toThrow(".rendersMany('collars')")
     })
 
-    it('refuses a HasOne association in TypeScript', () => {
+    it('refuses a HasOne association in TypeScript and at boot, naming rendersOne', async () => {
       const PetCollarSerializer = (data: Pet) =>
         // @ts-expect-error an association is rendered with rendersOne or rendersMany, not attribute
         DreamSerializer(Pet, data).attribute('currentCollar', { openapi: 'string' })
 
-      expect(PetCollarSerializer).toBeInstanceOf(Function)
+      await expect(bootWith({ PetCollarSerializer })).rejects.toThrow(
+        "PetCollarSerializer declares .attribute('currentCollar') on Pet, but 'currentCollar' is a HasOne association"
+      )
+      await expect(bootWith({ PetCollarSerializer })).rejects.toThrow(".rendersOne('currentCollar')")
     })
 
     it('boots a serializer whose attributes are columns', async () => {

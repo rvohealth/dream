@@ -71,7 +71,11 @@ describe('rendering a serializer whose attribute value is, or holds, a model it 
       expect(() => MySerializer(pet).render()).toThrow(/whose value holds a Dream model, User, at `owner`/)
     })
 
-    it('renders a serializer builder nested in a plain object or array returned by the callback, with the passthrough and casing', () => {
+    it("renders a serializer builder nested in a plain object or array returned by the callback in the render's casing, leaving the keys the callback wrote as written", () => {
+      // The value a customAttribute callback returns keeps the keys the developer wrote, whatever
+      // the render's casing (SerializerRenderer leaves nested values as returned), so `users` and
+      // `theUser` stay as written. The serializer nested inside that value is rendered in the
+      // render's casing, like any other serializer, so its own keys come out snake cased.
       const MySerializer = (data: Pet) =>
         DreamSerializer(Pet, data).customAttribute(
           'wrapper',
