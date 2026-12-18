@@ -1,5 +1,5 @@
 import ops from '../../../../src/ops/index.js'
-import { IsAny } from '../../../../src/types/utils.js'
+import { IsAny, IsNever } from '../../../../src/types/utils.js'
 import { DateTime } from '../../../../src/utils/datetime/DateTime.js'
 import Composition from '../../../../test-app/app/models/Composition.js'
 import CompositionAsset from '../../../../test-app/app/models/CompositionAsset.js'
@@ -201,7 +201,6 @@ describe('Query#pluck on a join query', () => {
 })
 
 context.skip('type tests', () => {
-  type IsNever<T> = [T] extends [never] ? true : false
   type ExpectFalse<T extends false> = T
 
   it('maps a bare root field to its exact root value type', async () => {

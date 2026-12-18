@@ -14,7 +14,7 @@ import {
 import { AssociationTableNames } from './db.js'
 import { FindEachOpts } from './query.js'
 import { DreamModelSerializerType, SimpleObjectSerializerType } from './serializer.js'
-import { FilterInterface, Inc, IsAny, RejectInterface } from './utils.js'
+import { FilterInterface, Inc, IsAny, IsNever, RejectInterface } from './utils.js'
 import { AliasedSchemaAssociation } from './variadic.js'
 
 export type DreamPrimaryKeyType<
@@ -342,7 +342,7 @@ type EncryptedAttributesForTable<
   TableName extends keyof Schema,
   TableSchema = Schema[TableName],
   EncryptedAttributes = TableSchema['encryptedAttributes' & keyof TableSchema],
-> = [EncryptedAttributes] extends [never] ? Record<never, never> : EncryptedAttributes
+> = IsNever<EncryptedAttributes> extends true ? Record<never, never> : EncryptedAttributes
 
 /**
  * The type of each `@deco.Encrypted` property's decrypted value, keyed by
@@ -477,16 +477,17 @@ export type DreamRawAttributes<
   JsonTextColumnNames = DreamJsonTextColumnNames<DreamInstance>,
   SchemaColumns = DreamInstance['schema'][DreamInstance['table'] & keyof DreamInstance['schema']]['columns' &
     keyof DreamInstance['schema'][DreamInstance['table'] & keyof DreamInstance['schema']]],
-> = [JsonTextColumnNames] extends [never]
-  ? Attributes
-  : {
-      [K in keyof Attributes]: K extends JsonTextColumnNames
-        ? SchemaColumns[K & keyof SchemaColumns]['allowNull' &
-            keyof SchemaColumns[K & keyof SchemaColumns]] extends true
-          ? string | null
-          : string
-        : Attributes[K]
-    }
+> =
+  IsNever<JsonTextColumnNames> extends true
+    ? Attributes
+    : {
+        [K in keyof Attributes]: K extends JsonTextColumnNames
+          ? SchemaColumns[K & keyof SchemaColumns]['allowNull' &
+              keyof SchemaColumns[K & keyof SchemaColumns]] extends true
+            ? string | null
+            : string
+          : Attributes[K]
+      }
 
 export type DreamAttributeDbTypes<
   DreamInstance extends Dream,
@@ -579,12 +580,12 @@ export type TableColumnIsArray<
   // and yields `never` rather than the documented `false` — which then
   // propagates into the array-ness branches of `OpsValType`/`PartialTypes`
   // (also keyed off naked type parameters) and erases every `ops` and `Range`
-  // form from the column in `where()`. The tuple wrappers defuse distribution
-  // for that one check only: the second arm stays deliberately distributive so
-  // that an `any` schema still resolves to `boolean` and reaches both the
-  // array and the scalar branch, as internal callers with an untyped schema
-  // rely on.
-> = [IsArrayCandidate] extends [never] ? false : IsArrayCandidate extends true ? true : false
+  // form from the column in `where()`. `IsNever` does not distribute, which
+  // defuses distribution for that one check only: the second arm stays
+  // deliberately distributive so that an `any` schema still resolves to
+  // `boolean` and reaches both the array and the scalar branch, as internal
+  // callers with an untyped schema rely on.
+> = IsNever<IsArrayCandidate> extends true ? false : IsArrayCandidate extends true ? true : false
 
 ///////////////////////////
 // Association type helpers
@@ -720,7 +721,7 @@ export type UpdateablePropertiesForClass<
 > = Partial<
   Updateable<InstanceType<DreamClass>['DB'][TableName]> &
     VirtualColumnWriteTypes<InstanceType<DreamClass>['schema'], TableName, VirtualColumns> &
-    (AssociatedModelParam<InstanceType<DreamClass>> extends never
+    (IsNever<AssociatedModelParam<InstanceType<DreamClass>>> extends true
       ? object
       : AssociatedModelParam<InstanceType<DreamClass>>)
 >
@@ -742,7 +743,7 @@ export type FindablePropertiesForClass<
     InstanceType<DreamClass>['table'] = InstanceType<DreamClass>['table'],
 > = Partial<
   Updateable<InstanceType<DreamClass>['DB'][TableName]> &
-    (AssociatedModelParam<InstanceType<DreamClass>> extends never
+    (IsNever<AssociatedModelParam<InstanceType<DreamClass>>> extends true
       ? object
       : AssociatedModelParam<InstanceType<DreamClass>>)
 >
@@ -757,7 +758,9 @@ export type UpdateableAssociationProperties<
 > = Partial<
   Updateable<DreamInstance['DB'][AssociationTableName]> &
     VirtualColumnWriteTypes<Schema, AssociationTableName, VirtualColumns> &
-    (AssociatedModelParam<AssociationClass> extends never ? object : AssociatedModelParam<AssociationClass>)
+    (IsNever<AssociatedModelParam<AssociationClass>> extends true
+      ? object
+      : AssociatedModelParam<AssociationClass>)
 >
 
 export type AttributeKeys<
@@ -774,7 +777,7 @@ export type UpdateableProperties<
 > = Partial<
   Updateable<I['DB'][TableName]> &
     VirtualColumnWriteTypes<I['schema'], TableName, VirtualColumns> &
-    (AssociatedModelParam<I> extends never ? object : AssociatedModelParam<I>)
+    (IsNever<AssociatedModelParam<I>> extends true ? object : AssociatedModelParam<I>)
 >
 
 export interface CreateOrFindByExtraOpts<T extends typeof Dream> {

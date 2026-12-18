@@ -21,7 +21,7 @@ import {
   SerializerAttributeOptionsForJSONDecoratedColumn,
   SerializerAttributeOptionsForVirtualColumn,
 } from '../../types/serializer.js'
-import { IsAny } from '../../types/utils.js'
+import { IsAny, IsNever } from '../../types/utils.js'
 import SerializerRenderer, { SerializerRendererOpts } from '../SerializerRenderer.js'
 
 export type DreamPropertiesToExclude = keyof Dream | 'serializers'
@@ -42,7 +42,7 @@ type AssociationNamesOf<T> = T extends Dream
 type NamesOnlyRecordHas<ClassDataType, RecordDataType> =
   IsAny<RecordDataType> extends true
     ? never
-    : [RecordDataType] extends [never]
+    : IsNever<RecordDataType> extends true
       ? never
       : [RecordDataType] extends [ClassDataType]
         ? Exclude<keyof RecordDataType, keyof ClassDataType | DreamPropertiesToExclude>
@@ -52,9 +52,8 @@ type NamesOnlyRecordHas<ClassDataType, RecordDataType> =
 // `never` and the overload takes three arguments, which no call has. That leaves the call to the next
 // overload, so a serializer whose record adds no names has only that one's errors and completions, and
 // a name being typed in an editor is completed from both.
-type RecordOverloadArgs<AttributeName, Names, Args> = [AttributeName] extends [never]
-  ? [name: Names, options: never, unused: never]
-  : Args
+type RecordOverloadArgs<AttributeName, Names, Args> =
+  IsNever<AttributeName> extends true ? [name: Names, options: never, unused: never] : Args
 
 // The class comes first because the record's type is still an unresolved type parameter inside a
 // generic base serializer, so nothing could be read from it there.

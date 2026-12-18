@@ -1,4 +1,4 @@
-import { IsAny } from '../../../src/types/utils.js'
+import { IsAny, IsNever } from '../../../src/types/utils.js'
 import ApplicationModel from '../../../test-app/app/models/ApplicationModel.js'
 import User from '../../../test-app/app/models/User.js'
 
@@ -63,7 +63,6 @@ describe('Dream#pluckEach', () => {
 })
 
 context.skip('type tests', () => {
-  type IsNever<T> = [T] extends [never] ? true : false
   type ExpectFalse<T extends false> = T
 
   it('validates static fields and preserves static callback types', async () => {

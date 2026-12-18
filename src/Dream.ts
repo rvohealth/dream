@@ -146,6 +146,7 @@ import {
 } from './types/query.js'
 import { RecursiveSerializerInfo } from './types/recursiveSerialization.js'
 import { DreamModelSerializerType, SimpleObjectSerializerType } from './types/serializer.js'
+import { IsNever } from './types/utils.js'
 import { ValidationStatement, ValidationType } from './types/validation.js'
 import {
   JoinedAssociation,
@@ -932,7 +933,9 @@ export default class Dream {
   private static paramSafeColumnsOrFallback<
     T extends typeof Dream,
     I extends InstanceType<T>,
-    ParamSafeColumnsOverride extends InstanceType<T>['paramSafeColumns' & keyof InstanceType<T>] extends never
+    ParamSafeColumnsOverride extends IsNever<
+      InstanceType<T>['paramSafeColumns' & keyof InstanceType<T>]
+    > extends true
       ? undefined
       : InstanceType<T>['paramSafeColumns' & keyof InstanceType<T>] & string[],
     ReturnVal extends ParamSafeColumnsOverride extends string[]

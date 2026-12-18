@@ -14,7 +14,7 @@ import {
   PolymorphicBelongsToAssociationNames,
   RequiredOnClauseKeys,
 } from './dream.js'
-import { Inc, ReadonlyTail } from './utils.js'
+import { Inc, IsNever, ReadonlyTail } from './utils.js'
 
 type VALID = 'valid'
 type INVALID = 'invalid'
@@ -69,9 +69,8 @@ declare const onlyConditionKeys: unique symbol
  * compare every member of it with `object` and with an array, at every join
  * call, which cost several thousand types per call.
  */
-type StrayConditionKeysGuard<LastArg> = [StrayConditionKeys<LastArg>] extends [never]
-  ? unknown
-  : { [onlyConditionKeys]: never }
+type StrayConditionKeysGuard<LastArg> =
+  IsNever<StrayConditionKeys<LastArg>> extends true ? unknown : { [onlyConditionKeys]: never }
 
 /**
  * Given a union of table names and an association name, returns the
@@ -283,7 +282,7 @@ type VariadicCheckThenRecurse<
             >
           ? // `extends` is structural, so it accepts extra keys alongside a
             // valid one; a condition accepts only and/andNot/andAny
-            [StrayConditionKeys<ConcreteArgs[0]>] extends [never]
+            IsNever<StrayConditionKeys<ConcreteArgs[0]>> extends true
             ? RecursionType extends 'join'
               ? VALID
               : IsNonOptionalBelongsToAssociation<
@@ -363,14 +362,14 @@ type VariadicRecurse<
   // The effective table for looking up the current arg's association:
   // - ConcreteTableName when the arg is directly on it (normal case)
   // - CrossPolymorphicTableForCurrentArg when the arg is on a different table in the polymorphic union
-  // Note: we use [T] extends [never] (non-distributive) to guard against CrossPolymorphicTableForCurrentArg
+  // Note: we use IsNever (non-distributive) to guard against CrossPolymorphicTableForCurrentArg
   // being `never`, because `never extends X` is vacuously true and would cause EffectiveConcreteTableName
   // to become `never` if we used a plain conditional.
   EffectiveConcreteTableName extends keyof Schema &
     AssociationTableNames<DB, Schema> &
     keyof DB = UnaliasedNthArg extends keyof SchemaAssociations & string
     ? ConcreteTableName
-    : [CrossPolymorphicTableForCurrentArg] extends [never]
+    : IsNever<CrossPolymorphicTableForCurrentArg> extends true
       ? ConcreteTableName
       : CrossPolymorphicTableForCurrentArg extends keyof Schema & AssociationTableNames<DB, Schema> & keyof DB
         ? CrossPolymorphicTableForCurrentArg
@@ -449,7 +448,7 @@ type VariadicRecurse<
         : never
       : never
     : LastDream,
-  NextDream extends Dream = [NextDreamCandidate] extends [never]
+  NextDream extends Dream = IsNever<NextDreamCandidate> extends true
     ? LastDream
     : NextDreamCandidate extends Dream
       ? NextDreamCandidate
@@ -517,7 +516,9 @@ type VariadicRecurse<
       // (RequiredOnClauseKeys, IsNonOptionalBelongsToAssociation,
       // AssociationNamesForAssociation) index schema metadata by real name,
       // and an alias would silently collapse them to null
-      [NextUnaliasedAssociationName] extends [never] ? ConcreteAssociationName : NextUnaliasedAssociationName,
+      IsNever<NextUnaliasedAssociationName> extends true
+        ? ConcreteAssociationName
+        : NextUnaliasedAssociationName,
       AllowedNextArgValues,
       NextDream
     >

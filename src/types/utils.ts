@@ -164,6 +164,19 @@ export type UnionToIntersection<U> = (U extends any ? (x: U) => void : never) ex
 // shortest literals that differ.
 export type IsAny<T> = 0 extends 1 & T ? true : false
 
+// IsNever
+//
+// `true` when T is `never`, `false` for every other type. Internal; not
+// exported from a package entry point.
+//
+// T is wrapped in a tuple because a bare `T extends never` distributes over
+// T as a union, and `never` is the empty union: it distributes over no
+// members and yields `never` itself, so it could never return `true`.
+// `[T]` is not a naked type parameter, so the check does not distribute, and
+// `[never]` fits `[never]` while no other `[T]` does (`[any]` does not:
+// `any` is not assignable to `never`).
+export type IsNever<T> = [T] extends [never] ? true : false
+
 export type FilterInterface<Source, Condition> = Pick<
   Source,
   { [K in keyof Source]: Source[K] extends Condition ? K : never }[keyof Source]

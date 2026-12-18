@@ -1,6 +1,7 @@
 import ArrayEqualityRequiresArrayColumn from '../../../src/errors/ops/ArrayEqualityRequiresArrayColumn.js'
 import ops from '../../../src/ops/index.js'
 import { type TableColumnIsArray } from '../../../src/types/dream.js'
+import { type IsNever } from '../../../src/types/utils.js'
 import CalendarDate from '../../../src/utils/datetime/CalendarDate.js'
 import { DateTime } from '../../../src/utils/datetime/DateTime.js'
 import Balloon from '../../../test-app/app/models/Balloon.js'
@@ -270,12 +271,15 @@ describe('ops.equal', () => {
       type SchemaWithoutIsArray = { users: { columns: { name: { dbType: 'text' } } } }
       type IsArray = TableColumnIsArray<SchemaWithoutIsArray, 'users', 'name'>
 
-      // NOTE: the `[IsArray] extends [never]` arm has to come first and has to
-      // be spelled this way. `[never] extends [false]` is `true` (never is
-      // assignable to everything), so a bare `[IsArray] extends [false]` check
-      // would be satisfied by the very `never` this pins against.
-      const resolvesToFalse: [IsArray] extends [never] ? false : [IsArray] extends [false] ? true : false =
-        true
+      // NOTE: the `IsNever<IsArray>` arm has to come first. `[never] extends
+      // [false]` is `true` (never is assignable to everything), so a bare
+      // `[IsArray] extends [false]` check would be satisfied by the very
+      // `never` this pins against.
+      const resolvesToFalse: IsNever<IsArray> extends true
+        ? false
+        : [IsArray] extends [false]
+          ? true
+          : false = true
       expect(resolvesToFalse).toBe(true)
     })
   })
