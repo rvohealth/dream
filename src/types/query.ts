@@ -2,7 +2,7 @@ import { Nullable } from 'kysely'
 import Dream from '../Dream.js'
 import Query from '../dream/Query.js'
 import { ModelColumnType } from './dream.js'
-import { FindInterfaceWithValue } from './utils.js'
+import { FindInterfaceWithValue, IsNever } from './utils.js'
 import { JoinedAssociation, QueryTypeOptions } from './variadic.js'
 
 export type QueryWithJoinedAssociationsType<
@@ -107,7 +107,7 @@ export type NamespacedColumnType<
     'alias',
     AssociationName
   > = FindInterfaceWithValue<JoinedAssociationsArr, 'alias', AssociationName>,
-  JoinedTable = JoinedAssociation['table'] extends never
+  JoinedTable = IsNever<JoinedAssociation['table']> extends true
     ? DreamInstance['table']
     : JoinedAssociation['table'],
   ReturnType = ModelColumnType<DreamInstance['schema'], JoinedTable, RealColumnName>,

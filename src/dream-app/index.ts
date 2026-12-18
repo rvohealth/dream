@@ -35,6 +35,7 @@ import inferSerializerFromDreamOrViewModel, {
   inferSerializersFromDreamClassOrViewModelClass,
 } from '../serializer/helpers/inferSerializerFromDreamOrViewModel.js'
 import isDreamSerializer from '../serializer/helpers/isDreamSerializer.js'
+import renderSerializerBuilders from '../serializer/helpers/renderSerializerBuilders.js'
 import {
   flattenedOpenapiVariants,
   nullFlattenedOpenapiKeys,
@@ -171,6 +172,7 @@ export default class DreamApp {
       inferSerializerFromDreamOrViewModel,
       inferSerializersFromDreamClassOrViewModelClass,
       isDreamSerializer,
+      renderSerializerBuilders,
       nullFlattenedSerializerKeys,
       nullFlattenedSerializerKeysOfOtherVariants,
       nullFlattenedOpenapiKeys,

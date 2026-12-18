@@ -1,4 +1,5 @@
 import Dream from '../../Dream.js'
+import AssociationDeclaredAsSerializerAttribute from '../../errors/serializers/AssociationDeclaredAsSerializerAttribute.js'
 import InvalidRendersDeclaration from '../../errors/serializers/InvalidRendersDeclaration.js'
 import { DreamModelSerializerType, SimpleObjectSerializerType } from '../../types/serializer.js'
 import DreamSerializerBuilder from '../builders/DreamSerializerBuilder.js'
@@ -10,6 +11,13 @@ import DreamSerializerBuilder from '../builders/DreamSerializerBuilder.js'
  * - an association the method cannot render: `rendersOne` a `HasMany`, or `rendersMany` a
  *   `BelongsTo` or `HasOne`
  * - a property that is not an association, without saying which serializer renders it
+ *
+ * and an `attribute` on a `DreamSerializer` that names an association of its model, or a
+ * `delegatedAttribute` that names an association of the target association's model (of any of its
+ * models, for a polymorphic `BelongsTo`): an association holds a model, which only `rendersOne` or
+ * `rendersMany` renders, so the render would refuse it. A `delegatedAttribute` whose target is not an
+ * association, and a `customAttribute`, are left to the render, since nothing here says what they
+ * hold.
  *
  * @param serializers - The registered serializers, by global name
  * @param models - The registered models, by global name
@@ -36,6 +44,46 @@ export default function validateRendersDeclarations(
     if (extendsUnregisteredSTIBase(model, registeredModels)) continue
 
     for (const attribute of builder['attributes']) {
+      if (attribute.type === 'attribute') {
+        const associationType = model['getAssociationMetadata'](attribute.name)?.type
+        if (associationType)
+          throw new AssociationDeclaredAsSerializerAttribute(
+            serializerName,
+            model,
+            { method: 'attribute', property: attribute.name },
+            associationType
+          )
+        continue
+      }
+
+      if (attribute.type === 'delegatedAttribute') {
+        const targetAssociation = model['getAssociationMetadata'](attribute.targetName)
+        if (!targetAssociation) continue
+
+        const targetClassOrClasses = targetAssociation.modelCB()
+        const targetClasses = Array.isArray(targetClassOrClasses)
+          ? targetClassOrClasses
+          : [targetClassOrClasses]
+
+        for (const targetClass of targetClasses) {
+          const associationType = targetClass['getAssociationMetadata'](attribute.name)?.type
+          if (associationType)
+            throw new AssociationDeclaredAsSerializerAttribute(
+              serializerName,
+              model,
+              {
+                method: 'delegatedAttribute',
+                targetName: attribute.targetName,
+                targetAssociationType: targetAssociation.type,
+                targetClass,
+                property: attribute.name,
+              },
+              associationType
+            )
+        }
+        continue
+      }
+
       if (attribute.type !== 'rendersOne' && attribute.type !== 'rendersMany') continue
 
       // undefined when the name is not an association

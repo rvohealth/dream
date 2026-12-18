@@ -13,6 +13,7 @@ import {
   ViewModelClass,
 } from './dream.js'
 import { OpenapiDescription, OpenapiSchemaBodyShorthand, OpenapiShorthandPrimitiveTypes } from './openapi.js'
+import { IsNever } from './utils.js'
 
 export type SerializerCasing = 'camel' | 'snake'
 export type DreamsOrSerializersOrViewModels = DreamSerializable | DreamSerializableArray
@@ -242,13 +243,14 @@ type HoldsOnlyArray<PropertyType> = [OneOrMany<NonNullable<PropertyType>>] exten
 type HoldsOnlyOne<PropertyType> = [OneOrMany<NonNullable<PropertyType>>] extends ['one'] ? true : false
 
 // distributes over the members of a union, so one that holds both resolves to both
-type OneOrMany<PropertyType> = [PropertyType] extends [never]
-  ? 'one' | 'many'
-  : PropertyType extends readonly unknown[]
-    ? 'many'
-    : unknown[] extends PropertyType
-      ? 'one' | 'many'
-      : 'one'
+type OneOrMany<PropertyType> =
+  IsNever<PropertyType> extends true
+    ? 'one' | 'many'
+    : PropertyType extends readonly unknown[]
+      ? 'many'
+      : unknown[] extends PropertyType
+        ? 'one' | 'many'
+        : 'one'
 
 /**
  * The arguments of `DreamSerializer#rendersOne`: a union with one `[name, options]` for each
@@ -281,7 +283,7 @@ export type RendersManyArgs<DataType, AttributeName extends keyof DataType> = Ar
 
 // when the method can render none of the properties named, the message takes the place of the
 // name, so that the compile error is the one on the name and says what is wrong with the property
-type ArgsOrMessage<Args, Message> = [Args] extends [never] ? [name: Message, options?: unknown] : Args
+type ArgsOrMessage<Args, Message> = IsNever<Args> extends true ? [name: Message, options?: unknown] : Args
 
 type ElementModel<PropertyType> =
   NonNullable<PropertyType> extends (Dream | ViewModel)[]

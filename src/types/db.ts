@@ -1,11 +1,11 @@
 import { postgresDatatypes } from '../db/dataTypes.js'
 import { primaryKeyTypes } from '../dream/constants.js'
+import { IsNever } from './utils.js'
 
 export type DbConnectionType = 'primary' | 'replica'
 
-export type AssociationTableNames<DB, Schema> = keyof DB & keyof Schema extends never
-  ? unknown
-  : keyof DB & keyof Schema & string
+export type AssociationTableNames<DB, Schema> =
+  IsNever<keyof DB & keyof Schema> extends true ? unknown : keyof DB & keyof Schema & string
 export type Tables<DB> = keyof DB
 export type TableInterfaces<DB> = valueof<DB>
 

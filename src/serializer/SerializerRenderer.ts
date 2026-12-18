@@ -1,5 +1,6 @@
 import Dream from '../Dream.js'
 import RendersManyMustReceiveArray from '../errors/serializers/RendersManyMustReceiveArray.js'
+import UnrenderedModelInSerializerAttribute from '../errors/serializers/UnrenderedModelInSerializerAttribute.js'
 import compact from '../helpers/compact.js'
 import round from '../helpers/round.js'
 import snakeify from '../helpers/snakeify.js'
@@ -23,6 +24,7 @@ import {
   nullFlattenedOpenapiKeys,
   nullFlattenedSerializerKeys,
 } from './helpers/nullFlattenedSerializerKeys.js'
+import renderSerializerBuilders from './helpers/renderSerializerBuilders.js'
 import { serializersForAssociatedClass } from './helpers/serializersForAssociatedClass.js'
 
 export interface SerializerRendererOpts {
@@ -83,7 +85,9 @@ export default class SerializerRenderer {
             attribute.name,
             attribute.options,
             this.passthroughData,
-            this.renderOpts
+            this.renderOpts,
+            this,
+            'attribute'
           )
 
           return accumulator
@@ -106,7 +110,9 @@ export default class SerializerRenderer {
             attribute.name,
             attribute.options,
             this.passthroughData,
-            this.renderOpts
+            this.renderOpts,
+            this,
+            'delegatedAttribute'
           )
           return accumulator
         }
@@ -151,7 +157,9 @@ export default class SerializerRenderer {
               attribute.name,
               {},
               this.passthroughData,
-              this.renderOpts
+              this.renderOpts,
+              this,
+              'customAttribute'
             )
 
             return {
@@ -169,7 +177,9 @@ export default class SerializerRenderer {
               attribute.name,
               {},
               this.passthroughData,
-              this.renderOpts
+              this.renderOpts,
+              this,
+              'customAttribute'
             )
             return accumulator
           }
@@ -296,6 +306,24 @@ export default class SerializerRenderer {
     return renderedAttributes
   }
 
+  /**
+   * @internal
+   *
+   * Names the serializer in an error. The builder holds no reference to the
+   * serializer function that built it, so it is named by the class it renders.
+   */
+  public serializerDescription() {
+    const builder = this.serializerBuilder as
+      | DreamSerializerBuilder<any, any>
+      | ObjectSerializerBuilder<any, any>
+      | null
+    if (builder instanceof DreamSerializerBuilder) {
+      return `DreamSerializer of ${(builder['$typeForOpenapi'] as typeof Dream).sanitizedName}`
+    }
+    const data = builder?.['data'] as object | null | undefined
+    return `ObjectSerializer of ${data?.constructor?.name || 'Object'}`
+  }
+
   private setCaseOfDefinedKeys(value: unknown) {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) return value
 
@@ -321,6 +349,8 @@ export default class SerializerRenderer {
   }
 }
 
+type RefusableAttributeType = 'attribute' | 'delegatedAttribute' | 'customAttribute'
+
 function applyRenderingOptionsToAttribute(
   data: Dream | object | null,
   value: any,
@@ -330,11 +360,24 @@ function applyRenderingOptionsToAttribute(
     | Partial<NonAutomaticSerializerAttributeOptionsWithPossibleDecimalRenderOption>
     | undefined,
   passthroughData: object,
-  renderOptions: SerializerRendererOpts
+  renderOptions: SerializerRendererOpts,
+  // named only in the error thrown for a model in the value
+  renderer: SerializerRenderer,
+  attributeType: RefusableAttributeType
 ) {
   if (Array.isArray(value))
-    return value.map(val =>
-      _applyRenderingOptionsToAttribute(data, val, attributeName, options, passthroughData, renderOptions)
+    return value.map((val, index) =>
+      _applyRenderingOptionsToAttribute(
+        data,
+        val,
+        attributeName,
+        options,
+        passthroughData,
+        renderOptions,
+        renderer,
+        attributeType,
+        `[${index}]`
+      )
     )
   return _applyRenderingOptionsToAttribute(
     data,
@@ -342,7 +385,10 @@ function applyRenderingOptionsToAttribute(
     attributeName,
     options,
     passthroughData,
-    renderOptions
+    renderOptions,
+    renderer,
+    attributeType,
+    ''
   )
 }
 
@@ -355,13 +401,36 @@ function _applyRenderingOptionsToAttribute(
     | Partial<NonAutomaticSerializerAttributeOptionsWithPossibleDecimalRenderOption>
     | undefined,
   passthroughData: object,
-  renderOptions: SerializerRendererOpts
+  renderOptions: SerializerRendererOpts,
+  renderer: SerializerRenderer,
+  attributeType: RefusableAttributeType,
+  path: string
 ) {
   if (value instanceof DreamSerializerBuilder || value instanceof ObjectSerializerBuilder)
     return value.render(passthroughData, renderOptions)
 
   if (value instanceof DateTime || value instanceof CalendarDate || value instanceof BaseClockTime) {
     return value.toISO()
+  }
+
+  if (value !== null && typeof value === 'object') {
+    // a serializer builder nested in a plain object or array is rendered, as one that is the value
+    // is above; a model or view model, the value itself or nested in one, is refused, since
+    // JSON-encoding a Dream model sends every column it holds
+    const { data: rendered, unrendered } = renderSerializerBuilders(
+      value,
+      passthroughData,
+      renderOptions,
+      path
+    )
+    if (unrendered)
+      throw new UnrenderedModelInSerializerAttribute(
+        renderer.serializerDescription(),
+        attributeType,
+        attributeName,
+        unrendered
+      )
+    return rendered
   }
 
   if (typeof value === 'bigint') return value.toString()
