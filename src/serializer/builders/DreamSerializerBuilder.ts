@@ -1,5 +1,10 @@
 import Dream from '../../Dream.js'
-import { DreamJSONDecoratedColumns, DreamVirtualColumns, NonJsonDreamColumnNames } from '../../types/dream.js'
+import {
+  DreamAssociationMetadata,
+  DreamJSONDecoratedColumns,
+  DreamVirtualColumns,
+  NonJsonDreamColumnNames,
+} from '../../types/dream.js'
 import {
   AutomaticSerializerAttributeOptions,
   AutomaticSerializerAttributeOptionsForType,
@@ -16,28 +21,39 @@ import {
   SerializerAttributeOptionsForJSONDecoratedColumn,
   SerializerAttributeOptionsForVirtualColumn,
 } from '../../types/serializer.js'
+import { IsAny, IsNever } from '../../types/utils.js'
 import SerializerRenderer, { SerializerRendererOpts } from '../SerializerRenderer.js'
 
 export type DreamPropertiesToExclude = keyof Dream | 'serializers'
 
+// The association names of a model, which `attribute` and `delegatedAttribute` do not accept: an
+// association holds a model, which only `rendersOne` or `rendersMany` renders (DreamApp.init refuses
+// such a declaration too, for one that gets past these types). None for a value that is not a model,
+// or a model whose schema is untyped (`any`), since `keyof any` would exclude every name.
+type AssociationNamesOf<T> = T extends Dream
+  ? IsAny<DreamAssociationMetadata<T>> extends true
+    ? never
+    : keyof DreamAssociationMetadata<T>
+  : never
+
 // The names only the record has, where its model extends the serializer's class, as in an STI child's
 // serializer that extends its base model's: the class is typed as the base model, the record as the
 // child. A record typed `any` or `null` (`never` here) adds none, since `keyof` either is every name.
-type NamesOnlyRecordHas<ClassDataType, RecordDataType> = 0 extends 1 & RecordDataType
-  ? never
-  : [RecordDataType] extends [never]
+type NamesOnlyRecordHas<ClassDataType, RecordDataType> =
+  IsAny<RecordDataType> extends true
     ? never
-    : [RecordDataType] extends [ClassDataType]
-      ? Exclude<keyof RecordDataType, keyof ClassDataType | DreamPropertiesToExclude>
-      : never
+    : IsNever<RecordDataType> extends true
+      ? never
+      : [RecordDataType] extends [ClassDataType]
+        ? Exclude<keyof RecordDataType, keyof ClassDataType | DreamPropertiesToExclude>
+        : never
 
 // The arguments of the overload that accepts those names. With no name to infer, `AttributeName` is
 // `never` and the overload takes three arguments, which no call has. That leaves the call to the next
 // overload, so a serializer whose record adds no names has only that one's errors and completions, and
 // a name being typed in an editor is completed from both.
-type RecordOverloadArgs<AttributeName, Names, Args> = [AttributeName] extends [never]
-  ? [name: Names, options: never, unused: never]
-  : Args
+type RecordOverloadArgs<AttributeName, Names, Args> =
+  IsNever<AttributeName> extends true ? [name: Names, options: never, unused: never] : Args
 
 // The class comes first because the record's type is still an unresolved type parameter inside a
 // generic base serializer, so nothing could be read from it there.
@@ -74,6 +90,10 @@ export default class DreamSerializerBuilder<
    * A json/jsonb column declared with `@deco.JSON` takes its shape from that declaration.
    * For other json/jsonb columns and virtual attributes (getters), the `openapi` option is
    * required.
+   *
+   * An association is not an attribute: render it with `rendersOne` or `rendersMany`. An
+   * association name does not type-check here, and `DreamApp.init` refuses one in a registered
+   * serializer.
    *
    * @param name - The attribute name from the data object
    * @param options - Configuration options:
@@ -145,6 +165,7 @@ export default class DreamSerializerBuilder<
       | NonJsonDreamColumnNames<DataType>
       | DreamJSONDecoratedColumns<DataType>[number]
       | DreamPropertiesToExclude
+      | AssociationNamesOf<DataType>
     >,
   >(
     name: AttributeName,
@@ -181,6 +202,10 @@ export default class DreamSerializerBuilder<
    * from that declaration, so for either the `openapi` option takes only a `description`.
    * Other json/jsonb columns and non-Dream targets have no shape to infer, so they require
    * a full `openapi` shape.
+   *
+   * An association of a Dream target is not an attribute: render it through a serializer (see
+   * `rendersOne` and `rendersMany`). It does not type-check as `name`, and `DreamApp.init` refuses
+   * one in a registered serializer when `targetName` is an association.
    *
    * `optional` and `required` are not aliases — they encode different things and can
    * be used together:
@@ -266,9 +291,17 @@ export default class DreamSerializerBuilder<
 
     AssociatedModelType = Exclude<TypeOfProperty<TargetName, ActualDataType, DataType>, null>,
     TargetAttributeName extends AssociatedModelType extends object
-      ? Exclude<keyof AssociatedModelType, DreamPropertiesToExclude> & string
+      ? Exclude<
+          keyof AssociatedModelType,
+          DreamPropertiesToExclude | AssociationNamesOf<AssociatedModelType>
+        > &
+          string
       : never = AssociatedModelType extends object
-      ? Exclude<keyof AssociatedModelType, DreamPropertiesToExclude> & string
+      ? Exclude<
+          keyof AssociatedModelType,
+          DreamPropertiesToExclude | AssociationNamesOf<AssociatedModelType>
+        > &
+          string
       : never,
   >(
     targetName: TargetName,
@@ -293,6 +326,12 @@ export default class DreamSerializerBuilder<
    *
    * The callback's return value renders as is, so any fallback or rounding belongs in the
    * callback.
+   *
+   * A serializer builder the callback returns, or nests at any depth in a returned plain object
+   * or array, is rendered with the render's passthrough data and casing. A Dream model or view
+   * model returned, or nested in a returned plain object or array, is refused: rendering throws,
+   * since JSON-encoding a model sends every column it holds. Render it through `rendersOne` or
+   * `rendersMany`, or return its serializer builder instead.
    *
    * @param name - The attribute name for the computed value
    * @param fn - Callback function that returns the computed value

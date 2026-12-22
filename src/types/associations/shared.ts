@@ -28,7 +28,7 @@ import {
   TableNameForGlobalModelName,
   TrigramOperator,
 } from '../dream.js'
-import { Inc, MergeUnionOfRecordTypes, ReadonlyTail, UnionToIntersection } from '../utils.js'
+import { Inc, IsNever, MergeUnionOfRecordTypes, ReadonlyTail, UnionToIntersection } from '../utils.js'
 import { JoinedAssociation } from '../variadic.js'
 import { BelongsToStatement } from './belongsTo.js'
 import { HasManyStatement } from './hasMany.js'
@@ -53,7 +53,7 @@ export type AssociatedBelongsToModelType<
 
 export type AssociatedModelParam<
   I extends Dream,
-  AssociationExists = keyof DreamBelongsToAssociationMetadata<I> extends never ? false : true,
+  AssociationExists = IsNever<keyof DreamBelongsToAssociationMetadata<I>> extends true ? false : true,
   AssociationName = AssociationExists extends false
     ? never
     : keyof DreamBelongsToAssociationMetadata<I> & string,
@@ -211,21 +211,22 @@ type NonKyselySupportedSupplementalWhereClauseValues<
         : never,
   // A json/jsonb column whose values are objects (one declared with
   // `@deco.JSON`, typed by its shape) has no ops of its own above, so it takes
-  // the expression forms (`ops.jsonb`, `ops.expression` with a RawBuilder). The
-  // tuple wrapper keeps the check from distributing over `never`, which would
+  // the expression forms (`ops.jsonb`, `ops.expression` with a RawBuilder).
+  // `IsNever` keeps the check from distributing over `never`, which would
   // yield `never` and leave the column without them; any other column with no
   // ops stays `never`, as before.
-> = [PartialTypes] extends [never]
-  ? ColumnType extends 'json' | 'jsonb'
-    ?
-        | OpsStatement<KyselyComparisonOperatorExpression, ResolvedOpsValType, any>
+> =
+  IsNever<PartialTypes> extends true
+    ? ColumnType extends 'json' | 'jsonb'
+      ?
+          | OpsStatement<KyselyComparisonOperatorExpression, ResolvedOpsValType, any>
+          | CurriedOpsStatement<any, any, any, ResolvedOpsValType>
+          | SelectQueryBuilder<DB, keyof DB, any>
+      : never
+    :
+        | PartialTypes
         | CurriedOpsStatement<any, any, any, ResolvedOpsValType>
         | SelectQueryBuilder<DB, keyof DB, any>
-    : never
-  :
-      | PartialTypes
-      | CurriedOpsStatement<any, any, any, ResolvedOpsValType>
-      | SelectQueryBuilder<DB, keyof DB, any>
 
 export type WhereStatementForDreamClass<DreamClass extends typeof Dream> = WhereStatement<
   InstanceType<DreamClass>
