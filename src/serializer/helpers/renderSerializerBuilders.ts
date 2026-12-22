@@ -28,18 +28,23 @@ export interface UnrenderedSerializerValue {
  * Renders every serializer builder in the data, whether it is the data itself
  * or nested at any depth inside plain objects (whose prototype is
  * `Object.prototype` or `null`) and arrays, with the given passthrough data
- * and render options. A rendered builder's output is not walked: the
+ * and render options. A rendered builder's output is not searched: the
  * serializer renderer refuses a model in an attribute's value, so a render
  * never holds one.
  *
  * The data given is not changed: a plain object or array is copied only when
  * something inside it was rendered, and anything else is returned as is. A
  * plain object or array reached more than once, through a shared reference or
- * a cycle, is walked once.
+ * a cycle, is searched once. Every place a shared reference reaches gets the
+ * same copy; a reference back to an object that holds it (a cycle) keeps the
+ * original object.
  *
  * A Dream model, or a view model (an object other than a plain object or
- * array with truthy `serializers`), found in the data is not rendered: the
- * first one found is returned as `unrendered`, for the caller to refuse.
+ * array with truthy `serializers`), found in the data is not rendered, and
+ * neither is anything else: the data is searched before any builder is
+ * rendered, so when it holds a model, no builder renders, the data is
+ * returned as given, and the first model found (depth first, in key and index
+ * order) is returned as `unrendered`, for the caller to refuse.
  *
  * Any other object, a class instance such as a `DateTime`, `CalendarDate`,
  * `ClockTime` or `Date`, is returned untouched, and what it holds is not
@@ -56,149 +61,180 @@ export default function renderSerializerBuilders(
 ): { data: unknown; unrendered: UnrenderedSerializerValue | null } {
   if (data === null || typeof data !== 'object') return { data, unrendered: null }
 
-  const walk: Walk = { passthrough, renderOpts, path, walked: null, unrendered: null }
-  const rendered = walkData(data, walk)
-  return { data: rendered, unrendered: walk.unrendered }
+  // two loops: the search collects the builders and stops at the first model,
+  // rendering and copying nothing; the render loop runs only when the search
+  // found builders and no model. Almost all data holds neither, so it is searched and
+  // returned as given, without reaching any of the copying code
+  const search = searchData(data, path)
+  const rendersSomething = search.unrendered === null && search.builders.length > 0
+  return {
+    data: rendersSomething ? renderFound(data, search, passthrough, renderOpts) : data,
+    unrendered: search.unrendered,
+  }
 }
 
-// the state of one call to renderSerializerBuilders; the walk is a module
-// function rather than a closure, so a call allocates no function
-interface Walk {
-  passthrough: object
-  renderOpts: SerializerRendererOpts
-  path: string
-  // created on the first plain object or array: maps each one walked to the
-  // result of its walk (to itself while that walk is unfinished, i.e. in a
-  // cycle, which JSON-encoding refuses anyway)
-  walked: Map<object, unknown> | null
+// an object the search reached, with the record of the plain object or array
+// that holds it (null for the data itself) and its key there. Following
+// `parent` gives the path from the data down to the object
+interface Reached {
+  value: object
+  parent: Reached | null
+  key: string | number
+}
+
+interface Search {
+  // in the order they were reached, which is the order they are rendered
+  builders: Reached[]
+  // a plain object or array reached again, through a shared reference or a
+  // cycle, in the order reached; its first record is the one whose children
+  // were searched, and the revisit pass in `renderFound` reads these
+  revisits: Reached[]
   unrendered: UnrenderedSerializerValue | null
 }
 
-// a plain object or array whose walk is unfinished, or the holder `walkData`
-// puts the data in
-interface Frame {
-  value: object
-  // the keys of a plain object, or null for an array
-  keys: string[] | null
-  // where in `keys`, or in the array, the walk goes next
-  next: number
-  // the copy made when something inside was rendered
-  copy: unknown[] | Record<string, unknown> | null
-}
+// the first loop: a depth-first search, with a stack of its own rather than by
+// recursion, so data nested as deep as JSON-encoding accepts does not overflow
+// the call stack. It renders and copies nothing, and stops at the first model
+// it finds, so data holding a model has no builder rendered
+function searchData(data: object, path: string): Search {
+  const search: Search = { builders: [], revisits: [], unrendered: null }
+  const stack: Reached[] = [{ value: data, parent: null, key: '' }]
+  // created on the first plain object or array, so data holding none
+  // allocates no set
+  let visited: Set<object> | null = null
 
-// returned by `enter` for a plain object or array, whose walk it has started
-const ENTERED = Symbol('entered')
+  while (stack.length > 0 && search.unrendered === null) {
+    const reached = stack.pop()!
+    const value = reached.value
 
-// walks with a stack of its own rather than by recursion, so data nested as
-// deep as JSON-encoding accepts does not overflow the call stack. Each turn of
-// the loop visits the next element of the frame on top of the stack, or
-// finishes that frame once it has no elements left; the walk stops at the
-// first unrendered model, and the data is then returned as given
-function walkData(data: object, walk: Walk): unknown {
-  // the data sits in a one-element holder, so it is entered and placed like
-  // any other element, and the loop needs no special case for the root
-  const holder: Frame = { value: [data], keys: null, next: 0, copy: null }
-  const stack: Frame[] = [holder]
-
-  while (stack.length > 0 && !walk.unrendered) {
-    const frame = stack[stack.length - 1]!
-    if (frame.next < sizeOf(frame)) visitNextElement(frame, walk, stack)
-    else finishFrame(frame, walk, stack)
+    if (Array.isArray(value) || isPlainObject(value)) {
+      visited ??= new Set()
+      if (visited.has(value)) search.revisits.push(reached)
+      else {
+        visited.add(value)
+        pushChildren(reached, stack)
+      }
+    } else if (value instanceof DreamSerializerBuilder || value instanceof ObjectSerializerBuilder) {
+      search.builders.push(reached)
+    } else if (value instanceof Dream || (value as { serializers?: unknown }).serializers) {
+      search.unrendered = { path: pathTo(reached, path), value }
+    }
   }
 
-  if (walk.unrendered) return data
-  return holder.copy ? (holder.copy as unknown[])[0] : data
+  return search
 }
 
-// a primitive is left as it is; an object is entered, and its result placed
-// now unless a walk of it was started, whose result `finishFrame` places
-function visitNextElement(frame: Frame, walk: Walk, stack: Frame[]) {
-  const key = keyAt(frame, frame.next)
-  frame.next++
-  const element = (frame.value as Record<string | number, unknown>)[key]
+// pushes each object a plain object or array holds, last first, so they are
+// popped, and searched, in key and index order. A primitive is not pushed:
+// there is nothing in it to render
+function pushChildren(reached: Reached, stack: Reached[]) {
+  const value = reached.value as Record<string | number, unknown>
+  const keys: (string | number)[] | null = Array.isArray(value) ? null : Object.keys(value)
+  const size = keys ? keys.length : (value as unknown as unknown[]).length
 
-  if (element !== null && typeof element === 'object') {
-    const result = enter(element, walk, stack)
-    if (result !== ENTERED) place(frame, key, element, result)
+  for (let index = size - 1; index >= 0; index--) {
+    const key = keys ? keys[index]! : index
+    const child = value[key]
+    if (child !== null && typeof child === 'object') stack.push({ value: child, parent: reached, key })
   }
 }
 
-// records the frame's result and places it in its parent, at the key the
-// parent visited last. The map is null only when the holder finishes with the
-// data never entered as a plain object or array, which nothing then looks up
-function finishFrame(frame: Frame, walk: Walk, stack: Frame[]) {
-  stack.pop()
-  const result = frame.copy ?? frame.value
-  walk.walked?.set(frame.value, result)
+// the second loop, run only when the search found builders and no model:
+// renders each builder where it was reached, once for each place it was
+// reached, and puts its output in copies of the plain objects and arrays on
+// the path from the data down to it. Then gives each revisited plain object or
+// array that was copied its copy in the places that reached it again
+function renderFound(
+  data: object,
+  search: Search,
+  passthrough: object,
+  renderOpts: SerializerRendererOpts
+): unknown {
+  // maps each plain object or array copied to its copy
+  const copies = new Map<object, Container>()
+  let renderedData: unknown = data
 
-  const parent = stack[stack.length - 1]
-  if (parent) place(parent, keyAt(parent, parent.next - 1), frame.value, result)
-}
-
-// each frame's last-visited key is one step of the path, so the path is read
-// off the stack when a model is found (the holder adds no step), and a walk
-// that finds none builds no path
-function pathTo(stack: Frame[], base: string) {
-  return stack
-    .slice(1)
-    .map(frame => keyAt(frame, frame.next - 1))
-    .reduce<string>(joinPath, base)
-}
-
-function sizeOf(frame: Frame) {
-  return frame.keys ? frame.keys.length : (frame.value as unknown[]).length
-}
-
-function keyAt(frame: Frame, index: number) {
-  return frame.keys ? frame.keys[index]! : index
-}
-
-// returns the result for a value that is not a plain object or array, or what
-// an earlier walk of a plain object or array gave; otherwise starts its walk
-function enter(value: object, walk: Walk, stack: Frame[]): unknown {
-  const isArray = Array.isArray(value)
-
-  // a plain object or array is none of the classes checked here, so they are
-  // checked only for any other object
-  if (!isArray && !isPlainObject(value)) {
-    if (value instanceof DreamSerializerBuilder || value instanceof ObjectSerializerBuilder)
-      return (value as DreamSerializerBuilder<any, any>).render(walk.passthrough, walk.renderOpts)
-
-    if (value instanceof Dream || (value as { serializers?: unknown }).serializers)
-      walk.unrendered = { path: pathTo(stack, walk.path), value }
-    return value
+  for (const builder of search.builders) {
+    const output = (builder.value as DreamSerializerBuilder<any, any>).render(passthrough, renderOpts)
+    if (builder.parent === null) renderedData = output
+    else placeUpward(builder, output, copies)
   }
 
-  walk.walked ??= new Map()
-  if (walk.walked.has(value)) return walk.walked.get(value)
-  walk.walked.set(value, value)
-
-  stack.push({ value, keys: isArray ? null : Object.keys(value), next: 0, copy: null })
-  return ENTERED
-}
-
-// puts the result of walking an element into its container's copy, making the
-// copy the first time an element's result differs from the element
-function place(frame: Frame, key: string | number, element: unknown, result: unknown) {
-  if (result === element) return
-
-  if (frame.keys === null) {
-    const copy = (frame.copy ??= [...(frame.value as unknown[])]) as unknown[]
-    copy[key as number] = result
-    return
+  // the revisit pass. A shared plain object or array was searched, and so
+  // copied, only along the path that reached it first; each place that
+  // reached it again is given the same copy here, copying the path down to
+  // that place as well.
+  //
+  // One pass, in the order the revisits were reached, is enough. A revisit
+  // that comes from outside its value is reached only after the search of
+  // that value finished, so every builder and revisit inside the value, which
+  // decide whether it has a copy, came before it in this pass or in the
+  // builders loop above.
+  //
+  // A revisit from inside its own value, a cycle's back edge, keeps the
+  // original. It is reached before the search of its value finished, so the
+  // order above does not hold for it, and whether its value has a copy yet
+  // would depend on where in the value the back edge sits. Keeping the
+  // original is the same for every back edge, and data with a cycle is
+  // refused by JSON-encoding anyway
+  for (const revisit of search.revisits) {
+    const copy = copies.get(revisit.value)
+    if (copy && !isHeldBy(revisit.parent, revisit.value)) placeUpward(revisit, copy, copies)
   }
 
-  const copy = (frame.copy ??= copyOfPlainObject(frame.value as Record<string, unknown>)) as Record<
-    string,
-    unknown
-  >
+  return copies.get(data) ?? renderedData
+}
+
+type Container = unknown[] | Record<string, unknown>
+
+// puts a replacement in a copy of the plain object or array holding it, and
+// that copy in a copy of its holder, on up the path, stopping after the first
+// holder that already had a copy: a copy is always put in its holder's copy
+// when it is made, so that holder's own holders already hold it
+function placeUpward(reached: Reached, replacement: unknown, copies: Map<object, Container>) {
+  let child = reached
+  let childReplacement = replacement
+  let linked = false
+
+  while (child.parent !== null && !linked) {
+    const parent = child.parent
+    const existing = copies.get(parent.value)
+    const copy = existing ?? copyOf(parent.value)
+    put(copy, child.key, childReplacement)
+    copies.set(parent.value, copy)
+
+    linked = existing !== undefined
+    child = parent
+    childReplacement = copy
+  }
+}
+
+// whether `value` is the value of `reached` or of a record on the path above
+// it, i.e. whether a revisit of `value` from `reached` is a cycle's back edge
+function isHeldBy(reached: Reached | null, value: object) {
+  let step = reached
+  while (step !== null && step.value !== value) step = step.parent
+  return step !== null
+}
+
+// the path to a reached value, from its holders' keys (the data itself adds
+// no step); built only when a model is found
+function pathTo(reached: Reached, base: string) {
+  const keys: (string | number)[] = []
+  for (let step = reached; step.parent !== null; step = step.parent) keys.push(step.key)
+  return keys.reverse().reduce<string>(joinPath, base)
+}
+
+function copyOf(container: object): Container {
+  return Array.isArray(container)
+    ? [...(container as unknown[])]
+    : copyOfPlainObject(container as Record<string, unknown>)
+}
+
+function put(copy: Container, key: string | number, value: unknown) {
+  if (Array.isArray(copy)) copy[key as number] = value
   // defined, not assigned, so a key named `__proto__` stays a key
-  Object.defineProperty(copy, key, {
-    value: result,
-    writable: true,
-    enumerable: true,
-    configurable: true,
-  })
+  else Object.defineProperty(copy, key, { value, writable: true, enumerable: true, configurable: true })
 }
 
 // keeps the prototype (`Object.prototype` or `null`) and copies each property
