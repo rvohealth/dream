@@ -56,7 +56,7 @@ export default function renderSerializerBuilders(
 ): { data: unknown; unrendered: UnrenderedSerializerValue | null } {
   if (data === null || typeof data !== 'object') return { data, unrendered: null }
 
-  const walk: Walk = { passthrough, renderOpts, path, keys: [], walked: null, unrendered: null }
+  const walk: Walk = { passthrough, renderOpts, path, walked: null, unrendered: null }
   const rendered = walkData(data, walk)
   return { data: rendered, unrendered: walk.unrendered }
 }
@@ -67,9 +67,6 @@ interface Walk {
   passthrough: object
   renderOpts: SerializerRendererOpts
   path: string
-  // the keys and indexes leading to the value being walked; joined into a
-  // path only when a model is found, so a walk that finds none builds no path
-  keys: (string | number)[]
   // created on the first plain object or array: maps each one walked to the
   // result of its walk (to itself while that walk is unfinished, i.e. in a
   // cycle, which JSON-encoding refuses anyway)
@@ -77,7 +74,8 @@ interface Walk {
   unrendered: UnrenderedSerializerValue | null
 }
 
-// a plain object or array whose walk is unfinished
+// a plain object or array whose walk is unfinished, or the holder `walkData`
+// puts the data in
 interface Frame {
   value: object
   // the keys of a plain object, or null for an array
@@ -92,42 +90,67 @@ interface Frame {
 const ENTERED = Symbol('entered')
 
 // walks with a stack of its own rather than by recursion, so data nested as
-// deep as JSON-encoding accepts does not overflow the call stack
+// deep as JSON-encoding accepts does not overflow the call stack. Each turn of
+// the loop visits the next element of the frame on top of the stack, or
+// finishes that frame once it has no elements left; the walk stops at the
+// first unrendered model, and the data is then returned as given
 function walkData(data: object, walk: Walk): unknown {
-  const stack: Frame[] = []
-  const result = enter(data, walk, stack)
-  if (result !== ENTERED) return result
+  // the data sits in a one-element holder, so it is entered and placed like
+  // any other element, and the loop needs no special case for the root
+  const holder: Frame = { value: [data], keys: null, next: 0, copy: null }
+  const stack: Frame[] = [holder]
 
-  for (;;) {
+  while (stack.length > 0 && !walk.unrendered) {
     const frame = stack[stack.length - 1]!
-    const size = frame.keys ? frame.keys.length : (frame.value as unknown[]).length
-
-    if (frame.next < size) {
-      const key = frame.keys ? frame.keys[frame.next]! : frame.next
-      frame.next++
-      const element = (frame.value as Record<string | number, unknown>)[key]
-      if (element === null || typeof element !== 'object') continue
-
-      walk.keys.push(key)
-      const elementResult = enter(element, walk, stack)
-      if (walk.unrendered) return data
-      // the key stays on the path until the walk entered finishes
-      if (elementResult === ENTERED) continue
-      walk.keys.pop()
-      place(frame, key, element, elementResult)
-      continue
-    }
-
-    stack.pop()
-    const frameResult = frame.copy ?? frame.value
-    walk.walked!.set(frame.value, frameResult)
-    if (stack.length === 0) return frameResult
-
-    walk.keys.pop()
-    const parent = stack[stack.length - 1]!
-    const key = parent.keys ? parent.keys[parent.next - 1]! : parent.next - 1
-    place(parent, key, frame.value, frameResult)
+    if (frame.next < sizeOf(frame)) visitNextElement(frame, walk, stack)
+    else finishFrame(frame, walk, stack)
   }
+
+  if (walk.unrendered) return data
+  return holder.copy ? (holder.copy as unknown[])[0] : data
+}
+
+// a primitive is left as it is; an object is entered, and its result placed
+// now unless a walk of it was started, whose result `finishFrame` places
+function visitNextElement(frame: Frame, walk: Walk, stack: Frame[]) {
+  const key = keyAt(frame, frame.next)
+  frame.next++
+  const element = (frame.value as Record<string | number, unknown>)[key]
+
+  if (element !== null && typeof element === 'object') {
+    const result = enter(element, walk, stack)
+    if (result !== ENTERED) place(frame, key, element, result)
+  }
+}
+
+// records the frame's result and places it in its parent, at the key the
+// parent visited last. The map is null only when the holder finishes with the
+// data never entered as a plain object or array, which nothing then looks up
+function finishFrame(frame: Frame, walk: Walk, stack: Frame[]) {
+  stack.pop()
+  const result = frame.copy ?? frame.value
+  walk.walked?.set(frame.value, result)
+
+  const parent = stack[stack.length - 1]
+  if (parent) place(parent, keyAt(parent, parent.next - 1), frame.value, result)
+}
+
+// each frame's last-visited key is one step of the path, so the path is read
+// off the stack when a model is found (the holder adds no step), and a walk
+// that finds none builds no path
+function pathTo(stack: Frame[], base: string) {
+  return stack
+    .slice(1)
+    .map(frame => keyAt(frame, frame.next - 1))
+    .reduce<string>(joinPath, base)
+}
+
+function sizeOf(frame: Frame) {
+  return frame.keys ? frame.keys.length : (frame.value as unknown[]).length
+}
+
+function keyAt(frame: Frame, index: number) {
+  return frame.keys ? frame.keys[index]! : index
 }
 
 // returns the result for a value that is not a plain object or array, or what
@@ -142,7 +165,7 @@ function enter(value: object, walk: Walk, stack: Frame[]): unknown {
       return (value as DreamSerializerBuilder<any, any>).render(walk.passthrough, walk.renderOpts)
 
     if (value instanceof Dream || (value as { serializers?: unknown }).serializers)
-      walk.unrendered = { path: walk.keys.reduce<string>(joinPath, walk.path), value }
+      walk.unrendered = { path: pathTo(stack, walk.path), value }
     return value
   }
 
