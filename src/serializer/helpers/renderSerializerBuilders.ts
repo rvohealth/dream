@@ -6,8 +6,11 @@ import type { SerializerRendererOpts } from '../SerializerRenderer.js'
 /**
  * @internal
  *
- * A Dream model or view model found by `renderSerializerBuilders`, with its
- * path inside the data it was given.
+ * A Dream model or view model found by `renderSerializerBuilders`, described
+ * for an error message: where it sits inside the data it was given, what kind
+ * of value it is, and its class name. Dream's serializer renderer and Psychic
+ * build their errors from these fields, so both describe the same value in
+ * the same words.
  */
 export interface UnrenderedSerializerValue {
   /**
@@ -16,9 +19,31 @@ export interface UnrenderedSerializerValue {
    * from the path given; empty when it is the data itself and no path was
    * given. A quoted key escapes control characters, line and paragraph
    * separators and bidirectional text controls as `\uXXXX`, so the path
-   * reads in a log as the keys it names.
+   * reads in a log as the keys it names. Since the keys may be stored or
+   * submitted strings, a path longer than 120 characters is cut to its first
+   * 120, followed by `…`.
    */
   path: string
+
+  /**
+   * what the value is, as an error message says it: `'a Dream model'` for an
+   * instance of a Dream model, `'a view model'` for any other object with
+   * truthy `serializers`
+   */
+  kind: 'a Dream model' | 'a view model'
+
+  /**
+   * the name of the value's class, without the leading `_` esbuild gives some
+   * class names (see `Dream.sanitizedName`), or `'anonymous'` for a class
+   * with no name
+   */
+  className: string
+
+  /**
+   * the value itself. Kept for callers that read it; prefer `kind` and
+   * `className`, and never log or send it: its own fields are what must not
+   * be sent or logged
+   */
   value: object
 }
 
@@ -44,7 +69,8 @@ export interface UnrenderedSerializerValue {
  * neither is anything else: the data is searched before any builder is
  * rendered, so when it holds a model, no builder renders, the data is
  * returned as given, and the first model found (depth first, in key and index
- * order) is returned as `unrendered`, for the caller to refuse.
+ * order) is returned as `unrendered`, described by its path, kind and class
+ * name (see `UnrenderedSerializerValue`), for the caller to refuse.
  *
  * Any other object, a class instance such as a `DateTime`, `CalendarDate`,
  * `ClockTime` or `Date`, is returned untouched, and what it holds is not
@@ -117,11 +143,40 @@ function searchData(data: object, path: string): Search {
     } else if (value instanceof DreamSerializerBuilder || value instanceof ObjectSerializerBuilder) {
       search.builders.push(reached)
     } else if (value instanceof Dream || (value as { serializers?: unknown }).serializers) {
-      search.unrendered = { path: pathTo(reached, path), value }
+      search.unrendered = describeUnrendered(reached, path)
     }
   }
 
   return search
+}
+
+// the path names keys in the data, which may be stored or submitted strings
+const MAX_PATH_LENGTH = 120
+
+// describes the model or view model the search stopped at; built only when one
+// is found
+function describeUnrendered(reached: Reached, basePath: string): UnrenderedSerializerValue {
+  const value = reached.value
+  const path = pathTo(reached, basePath)
+  const isDream = value instanceof Dream
+  const constructor = value.constructor as typeof Dream | undefined
+  // a view model's class goes through esbuild as a model's does, so it may
+  // carry the same leading `_`, which is stripped as `sanitizedName` strips it.
+  // A view model's class is the application's, and a static may make its
+  // `name` something other than a string
+  const name: unknown = constructor?.name
+  const className = isDream
+    ? constructor?.sanitizedName
+    : typeof name === 'string'
+      ? name.replace(/^_/, '')
+      : undefined
+
+  return {
+    path: path.length > MAX_PATH_LENGTH ? `${path.slice(0, MAX_PATH_LENGTH)}…` : path,
+    kind: isDream ? 'a Dream model' : 'a view model',
+    className: className || 'anonymous',
+    value,
+  }
 }
 
 // pushes each object a plain object or array holds, last first, so they are

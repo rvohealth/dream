@@ -114,13 +114,20 @@ describe('DreamApp.system.renderSerializerBuilders', () => {
   })
 
   it('finds a Dream model given as the data itself, with an empty path', () => {
-    expect(renderSerializerBuilders(user).unrendered).toEqual({ path: '', value: user })
+    expect(renderSerializerBuilders(user).unrendered).toEqual({
+      path: '',
+      kind: 'a Dream model',
+      className: 'User',
+      value: user,
+    })
   })
 
   it('finds a view model nested in plain data', () => {
     const viewModel = new PetViewModel({ id: '3' })
     expect(renderSerializerBuilders({ viewModel }).unrendered).toEqual({
       path: 'viewModel',
+      kind: 'a view model',
+      className: 'PetViewModel',
       value: viewModel,
     })
   })
