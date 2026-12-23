@@ -1,8 +1,5 @@
-import Dream from '../../Dream.js'
 import uncapitalize from '../../helpers/uncapitalize.js'
-
-// the path names keys in the attribute's value, which may be stored or submitted strings
-const MAX_PATH_LENGTH = 120
+import type { UnrenderedSerializerValue } from '../../serializer/helpers/renderSerializerBuilders.js'
 
 /**
  * Thrown while a serializer renders, when the value of one of its `attribute`,
@@ -17,7 +14,7 @@ const MAX_PATH_LENGTH = 120
 export default class UnrenderedModelInSerializerAttribute extends Error {
   // only names are kept, never the value itself: the error is logged, and the
   // value's own fields are what must not be sent or logged
-  private kind: 'a Dream model' | 'a view model'
+  private kind: UnrenderedSerializerValue['kind']
   private className: string
   private path: string
 
@@ -25,17 +22,14 @@ export default class UnrenderedModelInSerializerAttribute extends Error {
     private serializerDescription: string,
     private attributeType: 'attribute' | 'delegatedAttribute' | 'customAttribute',
     private attributeName: string,
-    unrendered: { path: string; value: object }
+    // renderSerializerBuilders describes the value (its kind, class name and
+    // bounded path), so this error and Psychic's describe it the same way
+    { path, kind, className }: UnrenderedSerializerValue
   ) {
     super()
-    const isDream = unrendered.value instanceof Dream
-    this.kind = isDream ? 'a Dream model' : 'a view model'
-    const constructor = unrendered.value.constructor as typeof Dream | undefined
-    this.className = (isDream ? constructor?.sanitizedName : constructor?.name) || 'anonymous'
-    this.path =
-      unrendered.path.length > MAX_PATH_LENGTH
-        ? `${unrendered.path.slice(0, MAX_PATH_LENGTH)}…`
-        : unrendered.path
+    this.kind = kind
+    this.className = className
+    this.path = path
   }
 
   public override get message() {

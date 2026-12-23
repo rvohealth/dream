@@ -101,10 +101,10 @@ describe('DreamApp.system.renderSerializerBuilders robustness', () => {
       expect(dig(data, depth).owner).not.toEqual(renderedUser)
     })
 
-    it('finds a Dream model 10,000 levels down, with its path', () => {
+    it('finds a Dream model 10,000 levels down, with its path cut to 120 characters', () => {
       const { unrendered } = renderSerializerBuilders(nested(depth, { user }))
       expect(unrendered?.value).toBe(user)
-      expect(unrendered?.path).toEqual(`${'a.'.repeat(depth)}user`)
+      expect(unrendered?.path).toEqual(`${'a.'.repeat(60)}…`)
     })
   })
 })

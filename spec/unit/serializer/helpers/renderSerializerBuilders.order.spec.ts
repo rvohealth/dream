@@ -20,7 +20,12 @@ describe('DreamApp.system.renderSerializerBuilders, when the data holds a model'
     const result = renderSerializerBuilders(data)
 
     expect(render).not.toHaveBeenCalled()
-    expect(result.unrendered).toEqual({ path: 'results[0].user', value: user })
+    expect(result.unrendered).toEqual({
+      path: 'results[0].user',
+      kind: 'a Dream model',
+      className: 'User',
+      value: user,
+    })
     expect(result.data).toBe(data)
   })
 })
