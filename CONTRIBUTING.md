@@ -98,7 +98,7 @@ CI also runs these checks:
 - **The install policy lives in `pnpm-workspace.yaml`**: `minimumReleaseAge: 4320`, a 3-day cooldown on newly published versions, and `minimumReleaseAgeExclude`, which lists only `@rvoh/*`. pnpm 11 and later ignore both settings in `.npmrc`, which holds only the registry pin.
 - **pnpm enforces the cooldown on every install**, including CI's `pnpm install --frozen-lockfile`; there is no separate check. The `@rvoh/*` exclusion is the only bypass. If a version is too new to install, wait out the cooldown rather than excluding it. For an urgent third-party patch, SECURITY.md calls for a transient override that is reverted afterwards. Changes to `pnpm-workspace.yaml`, `.npmrc`, any pnpmfile or the workflow files are reviewed like any other code change.
 - **`allowBuilds` in `pnpm-workspace.yaml` is the allowlist** of dependencies that may run install scripts. Keep it minimal.
-- **`overrides` in `pnpm-workspace.yaml` currently holds one entry (`esbuild`).** A comment next to it explains why no parent upgrade fixes the advisory. Resolve advisories by upgrading the package that brings the dependency in, wherever that works.
+- **Resolve advisories by upgrading the package that brings the dependency in**, wherever that works.
 - **Change `package.json` and `pnpm-lock.yaml` together.** CI installs with `pnpm install --frozen-lockfile`.
 - **Peer dependency ranges** (`kysely`, `commander`, `pg` and the others in `peerDependencies`) are part of Dream's contract with Psychic and with apps. Changing one is user-facing, so it needs a version bump and a changelog entry.
 

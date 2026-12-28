@@ -6,8 +6,8 @@ import StiChildCannotDefineNewAssociations from '../../../../src/errors/sti/StiC
 import ApplicationModel from '../../../../test-app/app/models/ApplicationModel.js'
 
 // tsc emits decorated classes whose decorator context carries metadata only
-// when `Symbol.metadata` exists; esbuild (vitest, tsx) creates it either way,
-// so these specs compile their models with TypeScript itself
+// when `Symbol.metadata` exists; Vite's Oxc (Vitest) and esbuild (tsx) create it
+// either way, so these specs compile their models with TypeScript itself
 function defineTscCompiledStiChild(childBody: string) {
   const source = `
 export function defineChild(STI: any, Decorators: any, Base: any) {
